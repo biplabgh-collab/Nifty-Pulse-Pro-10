@@ -11,8 +11,9 @@ Zero Data Cost (Rs 0) Live Feed + Zerodha Kite Trade Execution Companion:
      b) Automatic 1.2s High-Speed Quote Fallback (/openapi/typeb/instruments/quote)
         so live ticks NEVER freeze even if binary socket reconnects!
 2. Daily Token Management:
-   - Supports MSTOCK_ACCESS_TOKEN via Render Env Var OR 1-Click Daily Login/OTP/Token
+   - Supports MSTOCK_ACCESS_TOKEN via Render Env Var OR 1-Click Daily Login/OTP/TOTP/Token
      update directly from NiftyPulse_Admin_v10.1.html (persisted on server).
+   - Auto-resolves Type B & Type A login/OTP/TOTP endpoints so Option B works seamlessly!
 3. Complete Institutional 5-Min + 1m/15m Engine:
    - Support/Resistance Reaction & Advance Trigger ("Agam Janano")
    - Nearest Expiry ATM & 1-ITM CE/PE Live Option Premium, Opt SL, Opt T1 & T2
@@ -367,6 +368,8 @@ class MStockLiveEngine:
         self.mode_label = "INITIALIZING"
         self.last_error = ""
         self.ws_app = None
+        self.last_login_client_code = ""
+        self.last_login_api_flavor = "typeb"
 
         self.tokens: Dict[str, Dict[str, Any]] = {}
         self.token_to_key: Dict[str, str] = {}
@@ -390,49 +393,165 @@ class MStockLiveEngine:
         tok = str(s.get("mstockAccessToken", "") or ENV_MSTOCK_TOKEN).strip()
         return (bool(MSTOCK_API_KEY and tok), tok)
 
-    # Interactive m.Stock Type B Login Step 1 (Password/MPIN -> triggers OTP)
+    @staticmethod
+    def _safe_json(resp: requests.Response) -> Dict[str, Any]:
+        try:
+            j = resp.json()
+            return j if isinstance(j, dict) else {"raw": str(j)}
+        except Exception:
+            return {"raw": (resp.text or "").strip()[:300]}
+
+    # Interactive m.Stock Login Step 1 (Supports Type B JSON + Type A Form-Encoded Auto-Fallback)
     def login_step1(self, client_code: str, password: str) -> Dict[str, Any]:
         if not MSTOCK_API_KEY:
             return {"ok": False, "error": "MSTOCK_API_KEY missing in Render Environment Variables."}
+
+        cc = (client_code or MSTOCK_CLIENT_CODE).strip()
+        pw = (password or MSTOCK_PASSWORD).strip()
+        if not cc or not pw:
+            return {"ok": False, "error": "Enter both m.Stock Client Code and Password/PIN."}
+
+        self.last_login_client_code = cc
+        last_err_msg = ""
+
+        # Attempt 1 & 2: Type B JSON endpoint with standard Mirae/Angel-compatible key variants
+        typeb_url = f"{MSTOCK_BASE}/openapi/typeb/connect/login"
+        typeb_headers = {
+            "X-Mirae-Version": "1",
+            "X-PrivateKey": MSTOCK_API_KEY,
+            "Content-Type": "application/json"
+        }
+        typeb_payloads = [
+            {"clientcode": cc, "password": pw, "state": "np_v101"},
+            {"username": cc, "password": pw, "state": "np_v101"},
+        ]
+
+        for payload in typeb_payloads:
+            try:
+                r = requests.post(typeb_url, json=payload, headers=typeb_headers, timeout=12)
+                data = self._safe_json(r)
+                logger.info(f"m.Stock TypeB login status={r.status_code} body={data}")
+                if r.status_code == 200 and (
+                    str(data.get("status", "")).lower() in ("true", "success") or data.get("data")
+                ):
+                    self.last_login_api_flavor = "typeb"
+                    d = data.get("data") or {}
+                    jwt_tok = d.get("jwtToken") or d.get("access_token") or ""
+                    if jwt_tok:
+                        self.activate_token(jwt_tok)
+                        return {"ok": True, "directToken": True, "message": "Logged in directly! m.Stock Live Stream started."}
+                    req_tok = d.get("refreshToken") or d.get("request_token") or ""
+                    return {
+                        "ok": True,
+                        "directToken": False,
+                        "refreshToken": req_tok,
+                        "message": data.get("message", "OTP/TOTP triggered. Enter 6-digit OTP/TOTP below.")
+                    }
+                msg = data.get("message") or data.get("error") or data.get("raw") or f"HTTP {r.status_code}"
+                last_err_msg = f"TypeB ({r.status_code}): {msg}"
+            except Exception as e:
+                last_err_msg = str(e)
+
+        # Attempt 3: Official m.Stock Type A Form-Encoded Login Fallback (/openapi/typea/connect/login)
         try:
-            url = f"{MSTOCK_BASE}/openapi/typeb/connect/login"
-            headers = {"X-Mirae-Version": "1", "X-PrivateKey": MSTOCK_API_KEY, "Content-Type": "application/json"}
-            payload = {"clientcode": client_code.strip(), "password": password.strip(), "state": "np_v101"}
-            r = requests.post(url, json=payload, headers=headers, timeout=12)
-            data = r.json()
-            if str(data.get("status", "")).lower() in ("true", "success") or data.get("data"):
-                d = data.get("data") or {}
-                jwt_tok = d.get("jwtToken") or d.get("access_token") or ""
+            typea_url = f"{MSTOCK_BASE}/openapi/typea/connect/login"
+            typea_headers = {
+                "X-Mirae-Version": "1",
+                "X-PrivateKey": MSTOCK_API_KEY,
+                "Content-Type": "application/x-www-form-urlencoded"
+            }
+            r_a = requests.post(typea_url, data={"username": cc, "password": pw}, headers=typea_headers, timeout=12)
+            data_a = self._safe_json(r_a)
+            logger.info(f"m.Stock TypeA login status={r_a.status_code} body={data_a}")
+            if r_a.status_code == 200 and (
+                str(data_a.get("status", "")).lower() in ("true", "success") or data_a.get("data")
+            ):
+                self.last_login_api_flavor = "typea"
+                d_a = data_a.get("data") or {}
+                jwt_tok = d_a.get("access_token") or d_a.get("jwtToken") or ""
                 if jwt_tok:
                     self.activate_token(jwt_tok)
                     return {"ok": True, "directToken": True, "message": "Logged in directly! m.Stock Live Stream started."}
+                req_tok = d_a.get("request_token") or d_a.get("refreshToken") or ""
                 return {
-                    "ok": True, "directToken": False,
-                    "refreshToken": d.get("refreshToken", ""),
-                    "message": data.get("message", "OTP sent to registered mobile/email. Enter OTP below.")
+                    "ok": True,
+                    "directToken": False,
+                    "refreshToken": req_tok,
+                    "message": data_a.get("message", "OTP/TOTP sent! Enter 6-digit OTP or Authenticator TOTP below.")
                 }
-            return {"ok": False, "error": data.get("message", f"m.Stock login response: {r.status_code}")}
+            msg_a = data_a.get("message") or data_a.get("error") or data_a.get("raw") or f"HTTP {r_a.status_code}"
+            last_err_msg = f"{last_err_msg} | TypeA ({r_a.status_code}): {msg_a}"
         except Exception as e:
-            return {"ok": False, "error": str(e)}
+            last_err_msg = f"{last_err_msg} | {e}"
 
-    # Interactive m.Stock Type B Login Step 2 (Verify OTP -> Get Daily JWT Access Token)
+        logger.warning(f"m.Stock login failed: {last_err_msg}")
+        return {"ok": False, "error": last_err_msg or "m.Stock login failed (400). Use Option A JWT Token if TOTP-only."}
+
+    # Interactive m.Stock Login Step 2 (Supports OTP + TOTP across Type B & Type A)
     def verify_otp_step2(self, otp: str, refresh_token: str = "") -> Dict[str, Any]:
         if not MSTOCK_API_KEY:
             return {"ok": False, "error": "MSTOCK_API_KEY missing in Render Environment Variables."}
+
+        code = (otp or "").strip()
+        rtok = (refresh_token or "").strip()
+        if not code:
+            return {"ok": False, "error": "Please enter the 6-digit OTP or Authenticator TOTP."}
+
+        last_err_msg = ""
+
+        # 1) Type B Session Token (OTP / TOTP)
         try:
-            url = f"{MSTOCK_BASE}/openapi/typeb/session/token"
-            headers = {"X-Mirae-Version": "1", "X-PrivateKey": MSTOCK_API_KEY, "Content-Type": "application/json"}
-            payload = {"refreshToken": refresh_token.strip(), "otp": otp.strip()}
-            r = requests.post(url, json=payload, headers=headers, timeout=12)
-            data = r.json()
-            d = data.get("data") or {}
-            jwt_tok = d.get("jwtToken") or d.get("access_token") or ""
-            if jwt_tok:
-                self.activate_token(jwt_tok)
-                return {"ok": True, "message": "m.Stock OTP Verified! Daily Live Token Activated."}
-            return {"ok": False, "error": data.get("message", "Invalid OTP or expired session.")}
+            url_b = f"{MSTOCK_BASE}/openapi/typeb/session/token"
+            headers_b = {
+                "X-Mirae-Version": "1",
+                "X-PrivateKey": MSTOCK_API_KEY,
+                "Content-Type": "application/json"
+            }
+            payloads_b = [
+                {"refreshToken": rtok, "otp": code},
+                {"refreshToken": rtok, "totp": code},
+                {"clientcode": self.last_login_client_code or MSTOCK_CLIENT_CODE, "otp": code, "refreshToken": rtok},
+            ]
+            for pl in payloads_b:
+                r = requests.post(url_b, json=pl, headers=headers_b, timeout=12)
+                data = self._safe_json(r)
+                logger.info(f"m.Stock TypeB token status={r.status_code} body={data}")
+                d = data.get("data") or {}
+                jwt_tok = d.get("jwtToken") or d.get("access_token") or data.get("jwtToken") or data.get("access_token") or ""
+                if jwt_tok:
+                    self.activate_token(jwt_tok)
+                    return {"ok": True, "message": "m.Stock Verified! Daily Live Token Activated."}
+                msg = data.get("message") or data.get("error") or data.get("raw") or f"HTTP {r.status_code}"
+                last_err_msg = f"TypeB Token ({r.status_code}): {msg}"
         except Exception as e:
-            return {"ok": False, "error": str(e)}
+            last_err_msg = str(e)
+
+        # 2) Type A Session Token (OTP) & VerifyTOTP (when TOTP is enabled on m.Stock account)
+        headers_a = {
+            "X-Mirae-Version": "1",
+            "X-PrivateKey": MSTOCK_API_KEY,
+            "Content-Type": "application/x-www-form-urlencoded"
+        }
+        typea_attempts = [
+            (f"{MSTOCK_BASE}/openapi/typea/session/token", {"api_key": MSTOCK_API_KEY, "request_token": rtok or code, "checksum": "L"}),
+            (f"{MSTOCK_BASE}/openapi/typea/session/verifytotp", {"api_key": MSTOCK_API_KEY, "totp": code}),
+        ]
+        for url_a, form_a in typea_attempts:
+            try:
+                r_a = requests.post(url_a, data=form_a, headers=headers_a, timeout=12)
+                data_a = self._safe_json(r_a)
+                logger.info(f"m.Stock TypeA token ({url_a.split('/')[-1]}) status={r_a.status_code} body={data_a}")
+                d_a = data_a.get("data") or {}
+                jwt_tok = d_a.get("access_token") or d_a.get("jwtToken") or data_a.get("access_token") or data_a.get("jwtToken") or ""
+                if jwt_tok:
+                    self.activate_token(jwt_tok)
+                    return {"ok": True, "message": "m.Stock OTP/TOTP Verified! Daily Live Token Activated."}
+                msg_a = data_a.get("message") or data_a.get("error") or data_a.get("raw") or f"HTTP {r_a.status_code}"
+                last_err_msg = f"{last_err_msg} | TypeA ({r_a.status_code}): {msg_a}"
+            except Exception as e:
+                last_err_msg = f"{last_err_msg} | {e}"
+
+        return {"ok": False, "error": last_err_msg or "Invalid OTP/TOTP or expired session."}
 
     def activate_token(self, token_str: str):
         clean_tok = token_str.strip()
@@ -721,7 +840,7 @@ class MStockLiveEngine:
         try:
             if len(buf) < 51:
                 return
-            tok_raw = buf[2:27].split(b"\x00")[0].decode("ascii", errors="ignore").strip()
+            tok_raw = buf[2:27].split(b" ")[0].decode("ascii", errors="ignore").strip()
             key = self.token_to_key.get(tok_raw)
             if not key:
                 return
