@@ -840,7 +840,7 @@ class MStockLiveEngine:
         try:
             if len(buf) < 51:
                 return
-            tok_raw = buf[2:27].split(b" ")[0].decode("ascii", errors="ignore").strip()
+            tok_raw = buf[2:27].split(b"\x00")[0].decode("ascii", errors="ignore").strip()
             key = self.token_to_key.get(tok_raw)
             if not key:
                 return
