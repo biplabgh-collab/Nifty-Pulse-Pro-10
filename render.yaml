@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: niftypulse-v11-mstock
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --workers 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: MSTOCK_API_KEY
+        sync: false
+      - key: MSTOCK_CLIENT_CODE
+        sync: false
+      - key: MSTOCK_PASSWORD
+        sync: false
+      - key: MSTOCK_TOTP_SECRET
+        sync: false
+      - key: MSTOCK_ACCESS_TOKEN
+        sync: false
+      - key: ADMIN_PIN
+        sync: false
+      - key: ACTIVATION_CODES
+        sync: false
