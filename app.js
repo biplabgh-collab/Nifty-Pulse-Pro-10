@@ -187,7 +187,10 @@
     const fnoCnt = list.filter((x) => x.isFno && !x.banned).length;
     $("soCountBadge").textContent = `${fnoCnt}/${list.length} F&O`;
     if (!list.length) {
-      $("stockOptBoard").innerHTML = '<div class="empty-box">Loading Admin 15-stock ATM Options &amp; Futures...</div>';
+      const msg = snap.brokerConnected
+        ? "Loading Admin 15-stock ATM Options & Futures..."
+        : "STANDBY — Owner Admin Panel theke m.Stock Token activate korun.";
+      $("stockOptBoard").innerHTML = `<div class="empty-box">${esc(msg)}</div>`;
       return;
     }
 
@@ -242,7 +245,11 @@
     $("eqCountBadge").textContent = `${stocks.length}/${(snap.tickers || []).length || 15}`;
 
     if (!stocks.length) {
-      $("stocksBoard").innerHTML = '<div class="empty-box">Loading 15 Intraday Stocks...</div>';
+      const pend = (snap.stocksPending || []).length;
+      const msg = snap.brokerConnected
+        ? `Loading 15 Intraday Stocks...${pend ? " (Pending: " + pend + ")" : ""}`
+        : "STANDBY — Owner Admin Panel theke m.Stock Token activate korun.";
+      $("stocksBoard").innerHTML = `<div class="empty-box">${esc(msg)}</div>`;
       return;
     }
     $("stocksBoard").innerHTML = stocks.map((st, idx) => {

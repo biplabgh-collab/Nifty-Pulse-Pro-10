@@ -1,6 +1,6 @@
 """
 ================================================================================
-EquityPulse Auto Pro v3.5 Pro — 15-Stock Auto-Sync + Smart Futures-Aligned Option MTF
+EquityPulse Auto Pro v3.6 Pro — NIFTY-Only + 15 Intraday Stocks + Dynamic Top-2 Stock ATM Options
 ================================================================================
 Merged Best-of-All Release (v11.2 + v2.4 + v2.5 + Price-Action Math Engine):
   1. SECURITY & REAL-MONEY ORDER SAFETY:
@@ -62,6 +62,8 @@ except Exception:
     PG_LIB_OK = False
 
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+if DATABASE_URL and not DATABASE_URL.lower().startswith(("postgres://", "postgresql://")):
+    DATABASE_URL = ""  # Ignore invalid non-Postgres DATABASE_URL safely; use LOCAL_JSON
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("EquityPulseV30")
@@ -92,6 +94,7 @@ _CLOCK: List[Optional[datetime]] = [None]  # Backtest clock injection (None = li
 ALLOW_CLOSED_SIGNALS = os.getenv("ALLOW_CLOSED_SIGNALS", "false").strip().lower() in ("1", "true", "yes")
 ENABLE_OPTION_MTF_ENV = os.getenv("ENABLE_OPTION_MTF", "").strip().lower()   # ""=use setting(True), "false"=force OFF
 OPTION_OPEN_WAIT_MIN_ENV = os.getenv("OPTION_OPEN_WAIT_MIN", "").strip()     # ""=default 15 (9:30 AM), "10"=9:25 AM strict early mode
+ENABLE_STOCK_OPTIONS_ENV = os.getenv("ENABLE_STOCK_OPTIONS", "").strip().lower()  # ""=setting(True), "false"=force OFF
 
 
 def get_api_key() -> str:
@@ -108,27 +111,11 @@ INDEX_SPECS = {
         "label": "Nifty 50", "spotExch": "NSE", "optExch": "NFO", "step": 50,
         "defaultLot": 65, "defaultSpotTok": "99926000", "altSpotToks": ("99926000", "26000"),
         "names": ("NIFTY 50", "NIFTY"), "optUnder": ("NIFTY",), "expType": "WEEKLY_TUE"
-    },
-    "SENSEX": {
-        "label": "Sensex", "spotExch": "BSE", "optExch": "BFO", "step": 100,
-        "defaultLot": 20, "defaultSpotTok": "1", "altSpotToks": ("1", "999901"),
-        "names": ("SENSEX", "BSE SENSEX"), "optUnder": ("SENSEX", "BSX"), "expType": "WEEKLY_THU"
-    },
-    "BANKNIFTY": {
-        "label": "Bank Nifty", "spotExch": "NSE", "optExch": "NFO", "step": 100,
-        "defaultLot": 30, "defaultSpotTok": "99926009", "altSpotToks": ("99926009", "26009"),
-        "names": ("NIFTY BANK", "BANKNIFTY"), "optUnder": ("BANKNIFTY",), "expType": "MONTHLY_TUE"
-    },
-    "MIDCPNIFTY": {
-        "label": "Midcap Nifty", "spotExch": "NSE", "optExch": "NFO", "step": 25,
-        "defaultLot": 120, "defaultSpotTok": "99926074", "altSpotToks": ("99926074", "26074"),
-        "names": ("NIFTY MID SELECT", "MIDCPNIFTY", "NIFTY MIDCAP SELECT"),
-        "optUnder": ("MIDCPNIFTY",), "expType": "MONTHLY_TUE"
     }
 }
 
 DEFAULT_SETTINGS = {
-    "appTitle": "EquityPulse Auto Pro v3.2 Pro",
+    "appTitle": "NiftyPulse Planner Pro v3.7",
     "adminPin": os.getenv("ADMIN_PIN", ""),
     "tradePin": os.getenv("TRADE_PIN", ""),
     "activationCodes": os.getenv("ACTIVATION_CODES", ""),
@@ -136,7 +123,7 @@ DEFAULT_SETTINGS = {
     "mstockAccessToken": ENV_MSTOCK_TOKEN,
     "mstockTokenDate": "",
     # Equity Intraday Settings
-    "intradayTickers": "RELIANCE,HDFCBANK,BAJFINANCE,INFY,MARUTI,JINDALSTEL,LT,ADANIENERGYSOL,CGPOWER,MCX,BEL,POLYCAB,RVNL,DLF,SUNPHARMA",
+    "intradayTickers": os.getenv("INTRADAY_TICKERS", "").strip() or "RELIANCE,HDFCBANK,BAJFINANCE,INFY,MARUTI,JINDALSTEL,LT,ADANIENERGYSOL,CGPOWER,MCX,BEL,POLYCAB,RVNL,DLF,SUNPHARMA",
     "stockMinPct": 62,
     "autoMinPct": 72,
     "stockMaxSlPct": 1.15,
@@ -159,8 +146,8 @@ DEFAULT_SETTINGS = {
     "optThetaStopMin": 20,
     "primeTimeOnly": True,
     "skipZeroDte": True,
-    "enableSensex": True,
-    "optionTradeIndices": "NIFTY,BANKNIFTY",
+    "enableSensex": False,
+    "optionTradeIndices": "NIFTY",
     "indexPaGroupCap": 30,
     "optSlCooldownMin": 45,
     "optionDailyMaxLossRs": 1500.0,
@@ -172,6 +159,20 @@ DEFAULT_SETTINGS = {
     "enableOptionMtfTrigger": True,    # v3.5: Smart Futures-Aligned Option MTF (Opp Breakdown + 1m VWAP + FUT-aligned Low-Vol Pullback)
     "optionMtfPullbackBoost": 8,       # v3.5: +8 pts ONLY when 1m low-vol pullback AND Futures buildup align
     "optionOpenWaitMin": 15,           # v3.5: Default 15 (9:30 AM); set 10 for strict 9:25 AM option window
+    # v3.6 Dynamic Stock ATM Option Engine (Admin 15 F&O Stocks, Fixed 1 Lot, Separate Book)
+    "enableStockOptions": True,
+    "demoAutoStockOption": True,
+    "stockOptMinPct": 65,
+    "stockOptAutoMinPct": 72,
+    "stockOptFixedLots": 1,
+    "stockOptCapital": 100000.0,
+    "maxOpenStockOption": 2,
+    "maxStockOptionTradesPerDay": 5,
+    "stockOptSlCooldownMin": 45,
+    "stockOptDailyMaxLossRs": 3500.0,
+    "stockOptMaxSlPerDay": 2,
+    "stockOptMaxSpreadPct": 1.5,
+    "stockOptRollDte": 3,
     "onePerSector": True,
     # Price-Action Math & Anti-Fake-Signal Controls
     "usePriceActionMath": True,
@@ -229,8 +230,13 @@ DEFAULT_SETTINGS = {
     "demoSlipOptPts": 1.0,
     "maxConsecLosses": 3,
     "staleTickSec": 25,
+    # v3.7: 2-slot rule, realistic demo fills, Next-4 watchlist
+    "niftyMaxOpen": 2,                 # 2nd NIFTY trade only same side + 1st already breakeven-safe
+    "demoUseBidAsk": True,             # DEMO buy @ ask, sell @ bid (fallback: old slippage)
+    "demoLastEntryTime": "14:45",      # no fresh AUTO entry after this
+    "watchlistSize": 4,
     "maintenanceMode": False,
-    "maintenanceMsg": "EquityPulse Auto Pro v3.2 Pro updating."
+    "maintenanceMsg": "NiftyPulse Planner Pro v3.7 updating."
 }
 
 STOCK_NAMES = {
@@ -243,7 +249,8 @@ STOCK_NAMES = {
     "COFORGE": "Coforge", "JINDALSTEL": "Jindal Steel", "ADANIPOWER": "Adani Power",
     "CGPOWER": "CG Power", "MCX": "MCX India", "POLYCAB": "Polycab",
     "ULTRACEMCO": "UltraTech Cement", "DLF": "DLF", "DIXON": "Dixon Tech",
-    "KAYNES": "Kaynes Tech", "NATIONALUM": "NALCO"
+    "KAYNES": "Kaynes Tech", "NATIONALUM": "NALCO",
+    "ADANIENERGYSOL": "Adani Energy Sol", "RVNL": "RVNL"
 }
 
 SECTOR_MAP = {
@@ -251,11 +258,11 @@ SECTOR_MAP = {
     "HDFCBANK": "BANK", "ICICIBANK": "BANK", "SBIN": "BANK", "AXISBANK": "BANK", "KOTAKBANK": "BANK",
     "BAJFINANCE": "NBFC", "BAJAJFINSV": "NBFC", "JIOFIN": "NBFC",
     "RELIANCE": "ENERGY", "ONGC": "ENERGY", "BPCL": "ENERGY",
-    "ADANIPOWER": "POWER", "TATAPOWER": "POWER", "NTPC": "POWER", "POWERGRID": "POWER",
+    "ADANIPOWER": "POWER", "ADANIENERGYSOL": "POWER", "TATAPOWER": "POWER", "NTPC": "POWER", "POWERGRID": "POWER",
     "JINDALSTEL": "METAL", "TATASTEEL": "METAL", "HINDALCO": "METAL", "NATIONALUM": "METAL", "VEDL": "METAL",
     "MARUTI": "AUTO", "TATAMOTORS": "AUTO", "M&M": "AUTO", "BAJAJ-AUTO": "AUTO",
     "HAL": "DEFENCE", "BEL": "DEFENCE", "BDL": "DEFENCE",
-    "LT": "INFRA", "CGPOWER": "CAPGOODS", "POLYCAB": "CABLES", "ULTRACEMCO": "CEMENT",
+    "LT": "INFRA", "RVNL": "INFRA", "CGPOWER": "CAPGOODS", "POLYCAB": "CABLES", "ULTRACEMCO": "CEMENT",
     "MCX": "EXCHANGE", "SUNPHARMA": "PHARMA", "CIPLA": "PHARMA", "DRREDDY": "PHARMA",
     "DLF": "REALTY", "GODREJPROP": "REALTY", "TRENT": "RETAIL", "DIXON": "EMS", "KAYNES": "EMS"
 }
@@ -288,29 +295,46 @@ def totp_now(secret: str, step: int = 30, digits: int = 6, offset: int = 0) -> s
 def norm_scrip(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not isinstance(row, dict):
         return None
+    low = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
 
     def g(*ks):
         for k in ks:
-            v = row.get(k)
+            v = low.get(k)
             if v not in (None, ""):
                 return str(v).strip()
         return ""
 
-    tok = g("token", "instrument_token", "symboltoken")
-    exch = g("exch_seg", "exchange").upper()
-    inst = g("instrumenttype", "instrument_type").upper()
-    a, b = g("symbol", "tradingsymbol"), g("name")
+    tok = g("token", "instrument_token", "symboltoken", "scripcode")
+    exch = g("exch_seg", "exchange", "exch").upper()
+    inst = g("instrumenttype", "instrument_type", "inst").upper()
+    a, b = g("symbol", "tradingsymbol", "tsym"), g("name", "scripname")
     if not tok or not exch:
         return None
     if inst.startswith("OPT"):
         tsym = a if a.upper().endswith(("CE", "PE")) else (b if b.upper().endswith(("CE", "PE")) else a)
-    elif inst in ("EQ", ""):
+    elif inst in ("EQ", "EQUITY", ""):
         tsym = a if a.upper().endswith("-EQ") else (b if b.upper().endswith("-EQ") else a)
     else:
         tsym = a
     return {"token": tok, "exch": exch, "inst": inst, "tsym": tsym,
             "a": a.upper(), "b": b.upper(), "expiry": g("expiry"),
-            "strike": g("strike"), "lot": g("lotsize")}
+            "strike": g("strike"), "lot": g("lotsize", "lot_size")}
+
+
+def _eq_base_match(n: Dict[str, Any], wanted_set: set) -> Tuple[str, bool]:
+    """Matches NSE cash equity rows whether ScripMaster uses RELIANCE-EQ or plain RELIANCE."""
+    if n.get("exch") != "NSE" or n.get("inst", "") not in ("EQ", "EQUITY", ""):
+        return "", False
+    tu = n.get("tsym", "").upper()
+    if tu.endswith("-EQ"):
+        base = tu[:-3]
+        return (base, True) if base in wanted_set else ("", False)
+    if "-" not in tu:
+        if tu in wanted_set:
+            return tu, False
+        if n.get("b", "") in wanted_set and (not tu or tu == n["b"]):
+            return n["b"], False
+    return "", False
 
 
 def _pg_connect():
@@ -409,7 +433,10 @@ def save_settings(new_data: Dict[str, Any]) -> Dict[str, Any]:
             "staleTickSec", "oiMinChgPct", "dailyMaxLossRs", "optionDailyMaxLossRs", "maxEquityTradesPerDay", "maxOptionTradesPerDay",
             "maxOpenEquity", "maxOpenOption", "fiiCashCr", "diiCashCr", "fiiIndexFutCr", "vixMax",
             "indexPaGroupCap", "optSlCooldownMin", "oiWallBufferPct",
-            "optionMtfPullbackBoost", "optionOpenWaitMin"
+            "optionMtfPullbackBoost", "optionOpenWaitMin",
+            "stockOptMinPct", "stockOptAutoMinPct", "stockOptFixedLots", "stockOptCapital",
+            "maxOpenStockOption", "maxStockOptionTradesPerDay", "stockOptSlCooldownMin",
+            "stockOptDailyMaxLossRs", "stockOptMaxSlPerDay", "stockOptMaxSpreadPct", "stockOptRollDte", "niftyMaxOpen", "watchlistSize"
         )
         for nk in num_keys:
             try:
@@ -447,11 +474,21 @@ def save_settings(new_data: Dict[str, Any]) -> Dict[str, Any]:
         cur["oiWallBufferPct"] = max(0.05, min(2.0, float(cur["oiWallBufferPct"])))
         cur["optionMtfPullbackBoost"] = int(max(0, min(15, cur["optionMtfPullbackBoost"])))
         cur["optionOpenWaitMin"] = int(max(10, min(30, cur["optionOpenWaitMin"])))
+        cur["niftyMaxOpen"] = int(max(1, min(2, cur["niftyMaxOpen"])))
+        cur["watchlistSize"] = int(max(2, min(8, cur["watchlistSize"])))
+        cur["stockOptFixedLots"] = 1  # Fixed 1 Lot enforced for Stock Options
+        cur["maxOpenStockOption"] = int(max(1, min(3, cur["maxOpenStockOption"])))
+        cur["maxStockOptionTradesPerDay"] = int(max(1, min(8, cur["maxStockOptionTradesPerDay"])))
+        cur["stockOptSlCooldownMin"] = int(max(0, min(180, cur["stockOptSlCooldownMin"])))
+        cur["stockOptDailyMaxLossRs"] = float(max(500.0, cur["stockOptDailyMaxLossRs"]))
+        cur["stockOptMaxSlPerDay"] = int(max(1, min(5, cur["stockOptMaxSlPerDay"])))
+        cur["stockOptMaxSpreadPct"] = max(0.3, min(5.0, float(cur["stockOptMaxSpreadPct"])))
+        cur["stockOptRollDte"] = int(max(0, min(7, cur["stockOptRollDte"])))
         for bk in (
             "maintenanceMode", "autoFiiEnabled", "macroConflictBlock", "demoAutoEquity",
             "demoAutoOption", "allowBuy", "allowSell", "primeTimeOnly", "skipZeroDte",
             "enableSensex", "killSwitched", "lowVixNeedsFut", "usePriceActionMath", "enablePartialT1", "chopFilter", "liveProofGate",
-            "useOiOverlay", "enableEquityProfitLock", "onePerSector", "enableOptionMtfTrigger"
+            "useOiOverlay", "enableEquityProfitLock", "onePerSector", "enableOptionMtfTrigger", "enableStockOptions", "demoAutoStockOption", "demoUseBidAsk"
         ):
             cur[bk] = bool(cur.get(bk) in [True, "true", "True", 1])
         _SETTINGS_CACHE = {k: v for k, v in cur.items() if k not in _SECRET_KEYS}
@@ -523,6 +560,14 @@ def is_option_prime_window(dt: Optional[datetime] = None, open_wait_min: int = 1
     return False, "OUTSIDE OPTION PRIME WINDOW"
 
 
+def is_stock_options_enabled(settings: Dict[str, Any]) -> bool:
+    if ENABLE_STOCK_OPTIONS_ENV in ("0", "false", "no", "off"):
+        return False
+    if ENABLE_STOCK_OPTIONS_ENV in ("1", "true", "yes", "on"):
+        return True
+    return bool(settings.get("enableStockOptions", True))
+
+
 def select_best_expiry(expiries: List[Any], today_d: Any, skip_zero_dte: bool = True) -> Tuple[Optional[Any], str]:
     valid = sorted({e for e in expiries if e and e >= today_d})
     if not valid:
@@ -532,6 +577,20 @@ def select_best_expiry(expiries: List[Any], today_d: Any, skip_zero_dte: bool = 
     if dte == 0 and skip_zero_dte and len(valid) >= 2:
         nxt = valid[1]
         return nxt, f"NEXT EXPIRY ({nxt.strftime('%d %b')}, 0-DTE SAFE)"
+    return nearest, f"{nearest.strftime('%d %b')} ({dte} DTE)"
+
+
+def select_stock_opt_expiry(expiries: List[Any], today_d: Any, roll_dte: int = 3) -> Tuple[Optional[Any], str]:
+    """Picks nearest monthly expiry with DTE > roll_dte; auto-rolls to next month in last 3 days (physical settlement guard)."""
+    valid = sorted({e for e in expiries if e and e >= today_d})
+    if not valid:
+        return None, "NO EXPIRY"
+    nearest = valid[0]
+    dte = (nearest - today_d).days
+    if dte <= roll_dte and len(valid) >= 2:
+        nxt = valid[1]
+        ndte = (nxt - today_d).days
+        return nxt, f"{nxt.strftime('%d %b')} ({ndte} DTE · ROLLED)"
     return nearest, f"{nearest.strftime('%d %b')} ({dte} DTE)"
 
 
@@ -985,7 +1044,7 @@ def calc_option_lots(capital: float, opt_ltp: float, opt_sl_pts: float, lot_size
 def est_charges(segment: str, buy_val: float, sell_val: float, orders: int = 2, brokerage: float = 10.0) -> float:
     """Accurate 2026 Indian Intraday & Options statutory + brokerage estimate (default m.Stock Rs 10/order)."""
     turnover = buy_val + sell_val
-    if segment == "OPTION":
+    if segment in ("OPTION", "STOCK_OPTION"):
         stt = sell_val * 0.0015          # 0.15% Options STT (Apr 2026 rate)
         exch = turnover * 0.0003503      # NSE Option Txn
         sebi = turnover * 0.000001
@@ -1213,6 +1272,105 @@ def eval_option_mtf(target_1m: List[Dict[str, Any]], opp_1m: List[Dict[str, Any]
         "hasOptVol": has_vol, "mtfTag": " · ".join(tags)
     })
     return out
+
+
+def resample_opt_bars_n(bars_1m: List[Dict[str, Any]], step_min: int = 5) -> List[Dict[str, Any]]:
+    """Resamples 1m option OHLCV bars into 5m or 10m bars for Stock Option multi-timeframe confirmation."""
+    buckets, order = {}, []
+    for b in bars_1m:
+        slot = str(b.get("slot", ""))
+        parts = slot.split()
+        if len(parts) != 2 or ":" not in parts[1]:
+            continue
+        day = parts[0]
+        try:
+            hh, mm = map(int, parts[1].split(":")[:2])
+        except Exception:
+            continue
+        bm = (mm // step_min) * step_min
+        k = (day, f"{hh:02d}:{bm:02d}")
+        if k not in buckets:
+            buckets[k] = []
+            order.append(k)
+        buckets[k].append(b)
+    out = []
+    for k in order:
+        grp = buckets[k]
+        out.append({
+            "slot": f"{k[0]} {k[1]}", "day": k[0],
+            "o": float(grp[0].get("o", grp[0]["c"])),
+            "h": max(float(x.get("h", x["c"])) for x in grp),
+            "l": min(float(x.get("l", x["c"])) for x in grp),
+            "c": float(grp[-1]["c"]),
+            "v": sum(float(x.get("v", 0.0) or 0.0) for x in grp)
+        })
+    return out
+
+
+def eval_stock_option_mtf(target_1m: List[Dict[str, Any]], opp_1m: List[Dict[str, Any]],
+                          target_open: float, opp_open: float, is_call: bool,
+                          spot_pct: float, opt_ltp: float, bid: float = 0.0, ask: float = 0.0,
+                          max_spread_pct: float = 1.5) -> Dict[str, Any]:
+    """
+    v3.6 Stock ATM Option 1m/5m/10m MTF + Delta Sync + Spread/Trap Evaluator:
+      1. Bid-Ask Spread & Freak-Wick Filter (blocks illiquid/wide-spread stock options).
+      2. Spot-vs-Option Delta Sync (if cash stock moved >=0.30% in direction, ATM option must expand, not decay/lag).
+      3. 1m Target > VWAP/EMA9 + Opposite ATM Breakdown + 1m Low-Vol Pullback.
+      4. 5m & 10m Option Candle Alignment (trend intact on 5m & 10m resampled option bars).
+    """
+    base = eval_option_mtf(target_1m, opp_1m, target_open, opp_open)
+    spread_pct = round2(((ask - bid) / opt_ltp) * 100.0) if (bid > 0 and ask > bid and opt_ltp > 0) else 0.0
+    spread_veto = spread_pct > max_spread_pct
+
+    freak_wick = False
+    if target_1m:
+        tc = target_1m[-1]
+        h_v, l_v, c_v, o_v = float(tc.get("h", opt_ltp)), float(tc.get("l", opt_ltp)), float(tc.get("c", opt_ltp)), float(tc.get("o", opt_ltp))
+        rng = max(0.05, h_v - l_v)
+        up_wick_pct = ((h_v - max(o_v, c_v)) / max(1.0, opt_ltp)) * 100.0
+        if up_wick_pct >= 4.0 and ((h_v - max(o_v, c_v)) / rng) >= 0.55:
+            freak_wick = True
+
+    aligned_spot_move = spot_pct if is_call else (-spot_pct)
+    opt_pct = round2(((opt_ltp - target_open) / target_open) * 100.0) if (target_open > 0 and opt_ltp > 0) else 0.0
+    delta_sync_ok = True
+    if target_open > 0 and opt_ltp > 0:
+        if aligned_spot_move >= 0.30 and opt_pct <= -0.50:
+            delta_sync_ok = False
+        elif aligned_spot_move >= 0.60 and opt_pct < 0.80:
+            delta_sync_ok = False
+
+    b5 = resample_opt_bars_n(target_1m, 5)
+    b10 = resample_opt_bars_n(target_1m, 10)
+    mtf_5m_ok = True
+    mtf_10m_ok = True
+    if len(b5) >= 2:
+        c5_vals = [x["c"] for x in b5]
+        e5 = ema_series(c5_vals, min(5, len(c5_vals)))[-1]
+        mtf_5m_ok = (b5[-1]["c"] >= e5 * 0.992) and (b5[-1]["c"] >= b5[-2]["l"])
+    if len(b10) >= 2:
+        mtf_10m_ok = b10[-1]["c"] >= min(b10[-1]["o"], b10[-2]["c"]) * 0.990
+
+    tags = [base["mtfTag"]]
+    if spread_pct > 0:
+        tags.append(f"Spr {spread_pct}%")
+    if delta_sync_ok:
+        tags.append("DeltaSync")
+    else:
+        tags.append("DeltaLag")
+    if len(b5) >= 2:
+        tags.append("5mOK" if mtf_5m_ok else "5mWeak")
+    if len(b10) >= 2:
+        tags.append("10mOK" if mtf_10m_ok else "10mWeak")
+
+    base.update({
+        "spreadPct": spread_pct, "spreadVeto": spread_veto, "freakWick": freak_wick,
+        "optPct": opt_pct, "deltaSyncOk": delta_sync_ok,
+        "mtf5mOk": mtf_5m_ok, "mtf10mOk": mtf_10m_ok,
+        "bars5m": len(b5), "bars10m": len(b10),
+        "mtfTag": " · ".join(t for t in tags if t)
+    })
+    return base
 
 
 def score_equity(sb: List[Dict[str, Any]], lp: float, nifty_bull: bool, settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -1602,6 +1760,57 @@ class ParticipantOiCache:
 
 participant_cache = ParticipantOiCache()
 
+class FnoBanCache:
+    """Auto-fetches daily NSE F&O Security Ban List in background so banned stocks are skipped for Stock Options."""
+
+    def __init__(self):
+        self.last_fetch = 0.0
+        self.busy = False
+        self.ok = False
+        self.err = ""
+        self.banned: set = set()
+        self.date_label = ""
+
+    def _refresh(self):
+        try:
+            hdr = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+                "Accept": "text/csv,text/plain,*/*",
+                "Referer": "https://www.nseindia.com/"
+            }
+            r = requests.get("https://nsearchives.nseindia.com/content/fo/fo_secban.csv", headers=hdr, timeout=8)
+            if r.status_code == 200 and r.text:
+                bans = set()
+                lines = [ln.strip() for ln in r.text.splitlines() if ln.strip()]
+                dt_lbl = lines[0][:40] if lines else ""
+                for ln in lines[1:]:
+                    parts = [p.strip().upper().replace('"', "") for p in ln.split(",") if p.strip()]
+                    sym = parts[-1] if parts else ""
+                    if sym and sym.isalpha() and len(sym) >= 2 and sym not in ("SECURITIES", "SYMBOL"):
+                        bans.add(sym)
+                self.banned = bans
+                self.date_label = dt_lbl or now_ist().strftime("%d %b %Y")
+                self.ok = True
+                self.err = ""
+            else:
+                self.err = f"NSE Ban HTTP {r.status_code}"
+        except Exception as e:
+            self.err = str(e)[:100]
+        finally:
+            self.last_fetch = time.time()
+            self.busy = False
+
+    def get(self) -> set:
+        ttl = 7200 if self.ok else 1800
+        if not SIM_FEED and (time.time() - self.last_fetch >= ttl) and not self.busy:
+            self.busy = True
+            threading.Thread(target=self._refresh, daemon=True).start()
+        return set(self.banned)
+
+
+fno_ban_cache = FnoBanCache()
+
+
 
 # ==============================================================================
 # ORDER MANAGER & TRADE ENGINE (server_3.py Real-Money Safety + v3.0 Controls)
@@ -1810,6 +2019,7 @@ class UnifiedTradeEngine:
         self.kill_switched = bool(load_settings().get("killSwitched", False))
         self.reject_cooldowns: Dict[str, float] = {}
         self.opt_sl_cooldowns: Dict[str, float] = {}  # indexKey -> unblock_ts
+        self.stk_opt_sl_cooldowns: Dict[str, float] = {}  # underlying sym -> unblock_ts
         self.signal_hold: Dict[str, Tuple[str, float]] = {}  # sym -> (side, first_seen_ts)
         self.last_flip: Dict[str, Tuple[str, float]] = {}    # sym -> (last_side, ts)
         self.alerts: List[Dict[str, str]] = []
@@ -1872,9 +2082,12 @@ class UnifiedTradeEngine:
         today = now_ist().strftime("%Y-%m-%d")
         return [t for t in self.trades if t.get("date") == today and t.get("mode") == mode and (not segment or t.get("segment") == segment)]
 
-    def _today_pnl(self, mode: str, live_prices: Optional[Dict[str, float]] = None) -> float:
+    def _today_pnl(self, mode: str, live_prices: Optional[Dict[str, float]] = None,
+                   segment: Optional[str] = None, exclude_segment: Optional[str] = None) -> float:
         tot = 0.0
-        for t in self._today(mode):
+        for t in self._today(mode, segment):
+            if exclude_segment and t.get("segment") == exclude_segment:
+                continue
             if t["status"] == "CLOSED":
                 tot += float(t.get("netPnl", 0.0))
             elif live_prices and t["priceKey"] in live_prices:
@@ -1883,8 +2096,12 @@ class UnifiedTradeEngine:
                 tot += float(t.get("realizedPnl", 0.0)) + diff * t["remQty"]
         return round2(tot)
 
-    def _consec_losses(self, mode: str) -> int:
-        closed = sorted([t for t in self._today(mode) if t["status"] == "CLOSED"], key=lambda x: x.get("exitTime", ""))
+    def _consec_losses(self, mode: str, segment: Optional[str] = None, exclude_segment: Optional[str] = None) -> int:
+        closed = sorted(
+            [t for t in self._today(mode, segment)
+             if t["status"] == "CLOSED" and (not exclude_segment or t.get("segment") != exclude_segment)],
+            key=lambda x: x.get("exitTime", "")
+        )
         n = 0
         for t in reversed(closed):
             if float(t.get("netPnl", 0.0)) < 0:
@@ -1893,7 +2110,29 @@ class UnifiedTradeEngine:
                 break
         return n
 
-    def can_open(self, segment: str, sym: str, mode: str, settings: Dict[str, Any], live_prices: Dict[str, float]) -> Tuple[bool, str]:
+    def _tick(self, key: str) -> Dict[str, Any]:
+        try:
+            return dict(self.om.eng.live_ticks.get(key) or {})
+        except Exception:
+            return {}
+
+    def _is_stale(self, key: str, settings: Dict[str, Any]) -> bool:
+        ts = float(self._tick(key).get("ts", 0.0) or 0.0)
+        return ts > 0 and (time.time() - ts) > float(settings.get("staleTickSec", 25))
+
+    def _book_price(self, key: str, side: str, ref: float, settings: Dict[str, Any]) -> float:
+        """Ask (BUY) / bid (SELL) from live depth. 0.0 = depth missing or implausible."""
+        if not settings.get("demoUseBidAsk", True) or ref <= 0:
+            return 0.0
+        tk = self._tick(key)
+        bid, ask = float(tk.get("bid", 0.0) or 0.0), float(tk.get("ask", 0.0) or 0.0)
+        if bid <= 0 or ask < bid:
+            return 0.0
+        px = ask if side == "BUY" else bid
+        return px if abs(px - ref) / ref <= 0.05 else 0.0
+
+    def can_open(self, segment: str, sym: str, mode: str, settings: Dict[str, Any],
+                 live_prices: Dict[str, float], under_sym: str = "") -> Tuple[bool, str]:
         if mode == "LIVE":
             if not LIVE_TRADING_ENABLED:
                 return False, "LIVE disabled: server env LIVE_TRADING_ENABLED=true set korun."
@@ -1906,29 +2145,47 @@ class UnifiedTradeEngine:
                 return False, f"{sym} reject cooldown active ({cd_rem}s baki)."
         seg_today = self._today(mode, segment)
         open_seg = [t for t in seg_today if t["status"] == "OPEN"]
-        if any(t["sym"] == sym for t in open_seg):
-            return False, f"{sym} agei open achhe."
-        if segment == "EQUITY" and bool(settings.get("onePerSector", True)):
-            my_sec = SECTOR_MAP.get(sym.upper(), sym.upper())
-            if any(SECTOR_MAP.get(t["sym"].upper(), t["sym"].upper()) == my_sec for t in open_seg):
-                return False, f"Sector {my_sec}-e agei ekta stock open achhe."
-        max_open = int(settings.get("maxOpenOption", 1)) if segment == "OPTION" else int(settings.get("maxOpenEquity", 2))
-        max_day = int(settings.get("maxOptionTradesPerDay", 3)) if segment == "OPTION" else int(settings.get("maxEquityTradesPerDay", 4))
+        u_key = (under_sym or sym).upper()
+        if any(t["sym"] == sym or t.get("tradingsymbol") == sym or (segment == "STOCK_OPTION" and str(t.get("underSym", "")).upper() == u_key) for t in open_seg):
+            return False, f"{u_key} agei open achhe."
+        if segment in ("EQUITY", "STOCK_OPTION") and bool(settings.get("onePerSector", True)):
+            my_sec = SECTOR_MAP.get(u_key, u_key)
+            if any(SECTOR_MAP.get(str(t.get("underSym") or t["sym"]).upper(), str(t.get("underSym") or t["sym"]).upper()) == my_sec for t in open_seg):
+                return False, f"Sector {my_sec}-e agei ekta position open achhe."
+        if segment == "STOCK_OPTION":
+            max_open = min(2, int(settings.get("maxOpenStockOption", 2)))
+            max_day = int(settings.get("maxStockOptionTradesPerDay", 5))
+        elif segment == "OPTION":
+            max_open = min(2, int(settings.get("niftyMaxOpen", 2)))
+            max_day = int(settings.get("maxOptionTradesPerDay", 3))
+        else:
+            max_open = min(2, int(settings.get("maxOpenEquity", 2)))
+            max_day = int(settings.get("maxEquityTradesPerDay", 4))
         if len(open_seg) >= max_open:
             return False, f"Max open {segment} ({max_open}) full."
         if len(seg_today) >= max_day:
             return False, f"Daily max {segment} trades ({max_day}) sesh."
-        if segment == "OPTION":
-            opt_closed_pnl = round2(sum(float(t.get("netPnl", 0.0)) for t in seg_today if t["status"] == "CLOSED"))
-            opt_cap = abs(float(settings.get("optionDailyMaxLossRs", 1500.0)))
-            if opt_closed_pnl <= -opt_cap:
-                return False, f"Option Daily Loss Lock hit (Rs {opt_closed_pnl})."
-        day_pnl = self._today_pnl(mode, live_prices)
-        if day_pnl <= -abs(float(settings.get("dailyMaxLossRs", 1500.0))):
-            return False, f"Daily Max Loss Lock hit (Rs {day_pnl})."
-        cl = self._consec_losses(mode)
-        if cl >= int(settings.get("maxConsecLosses", 3)):
-            return False, f"{cl} consecutive losses - aaj r new entry nei."
+        if segment == "STOCK_OPTION":
+            so_closed = [t for t in seg_today if t["status"] == "CLOSED"]
+            so_pnl = round2(sum(float(t.get("netPnl", 0.0)) for t in so_closed))
+            so_cap = abs(float(settings.get("stockOptDailyMaxLossRs", 3500.0)))
+            if so_pnl <= -so_cap:
+                return False, f"Stock Opt Daily Loss Lock hit (Rs {so_pnl})."
+            so_losses = sum(1 for t in so_closed if float(t.get("netPnl", 0.0)) < 0)
+            if so_losses >= int(settings.get("stockOptMaxSlPerDay", 2)):
+                return False, f"Stock Opt Max Daily SL ({so_losses}) hit."
+        else:
+            if segment == "OPTION":
+                opt_closed_pnl = round2(sum(float(t.get("netPnl", 0.0)) for t in seg_today if t["status"] == "CLOSED"))
+                opt_cap = abs(float(settings.get("optionDailyMaxLossRs", 1500.0)))
+                if opt_closed_pnl <= -opt_cap:
+                    return False, f"Option Daily Loss Lock hit (Rs {opt_closed_pnl})."
+            day_pnl = self._today_pnl(mode, live_prices, exclude_segment="STOCK_OPTION")
+            if day_pnl <= -abs(float(settings.get("dailyMaxLossRs", 1500.0))):
+                return False, f"Daily Max Loss Lock hit (Rs {day_pnl})."
+            cl = self._consec_losses(mode, exclude_segment="STOCK_OPTION")
+            if cl >= int(settings.get("maxConsecLosses", 3)):
+                return False, f"{cl} consecutive losses - aaj r new entry nei."
         if mode == "LIVE":
             hp = self.om.has_open_position_for(sym)
             if hp is None:
@@ -1939,7 +2196,7 @@ class UnifiedTradeEngine:
 
     def _enter_live(self, exch: str, tsym: str, tok: str, side: str, qty: int, ref_px: float, segment: str) -> Dict[str, Any]:
         st = load_settings()
-        buf = float(st.get("entryBufferOptPct" if segment == "OPTION" else "entryBufferEqPct", 0.5)) / 100.0
+        buf = float(st.get("entryBufferOptPct" if segment in ("OPTION", "STOCK_OPTION") else "entryBufferEqPct", 0.5)) / 100.0
         lim = tick_round(ref_px * (1 + buf) if side == "BUY" else ref_px * (1 - buf))
         res = self.om.place_order(exch, tsym, tok, side, qty, "LIMIT", price=lim)
         if not res.get("ok"):
@@ -1967,7 +2224,7 @@ class UnifiedTradeEngine:
     def _exit_live(self, t: Dict[str, Any], qty: int, ref_px: float) -> Dict[str, Any]:
         exit_s = "SELL" if t["side"] == "BUY" else "BUY"
         st = load_settings()
-        base = float(st.get("entryBufferOptPct" if t["segment"] == "OPTION" else "entryBufferEqPct", 0.5)) / 100.0
+        base = float(st.get("entryBufferOptPct" if t["segment"] in ("OPTION", "STOCK_OPTION") else "entryBufferEqPct", 0.5)) / 100.0
         for attempt in range(4):
             if attempt < 3:
                 buf = base * (1 + attempt * 1.5)
@@ -1995,7 +2252,7 @@ class UnifiedTradeEngine:
     def _place_protective_sl(self, t: Dict[str, Any]) -> bool:
         st = load_settings()
         exit_s = "SELL" if t["side"] == "BUY" else "BUY"
-        buf = float(st.get("slLimitBufOptPct" if t["segment"] == "OPTION" else "slLimitBufEqPct", 1.0)) / 100.0
+        buf = float(st.get("slLimitBufOptPct" if t["segment"] in ("OPTION", "STOCK_OPTION") else "slLimitBufEqPct", 1.0)) / 100.0
         trig = tick_round(t["currSl"])
         lim = max(0.05, tick_round(trig * (1 - buf) if exit_s == "SELL" else trig * (1 + buf)))
         for _ in range(3):
@@ -2011,7 +2268,7 @@ class UnifiedTradeEngine:
     def _resync_sl(self, t: Dict[str, Any]) -> bool:
         st = load_settings()
         exit_s = "SELL" if t["side"] == "BUY" else "BUY"
-        buf = float(st.get("slLimitBufOptPct" if t["segment"] == "OPTION" else "slLimitBufEqPct", 1.0))
+        buf = float(st.get("slLimitBufOptPct" if t["segment"] in ("OPTION", "STOCK_OPTION") else "slLimitBufEqPct", 1.0))
         if t.get("slOrderId"):
             r = self.om.modify_sl_order(t["slOrderId"], t["exchange"], t["tradingsymbol"],
                                         t["symboltoken"], exit_s, int(t["remQty"]), t["currSl"], buf)
@@ -2050,6 +2307,8 @@ class UnifiedTradeEngine:
                 return {"ok": False, "error": "SELL disabled."}
             if source == "AUTO" and not self._check_flip_cooldown(sym, side, settings):
                 return {"ok": False, "error": f"{sym} flip cooldown active."}
+            if self._is_stale(sym, settings):
+                return {"ok": False, "error": f"{sym} price stale - entry skip."}
             price = float(st["price"])
             rps = max(0.5, float(st.get("riskPerShare") or abs(price - float(st["stopLoss"]))))
             ok_g, rsn = self.can_open("EQUITY", sym, mode, settings, {sym: price})
@@ -2128,6 +2387,14 @@ class UnifiedTradeEngine:
             opt_sl = float(opt_sig.get("optSl", 0.0))
             if opt_ltp <= 5.0 or opt_sl <= 0:
                 return {"ok": False, "error": "Live option premium ready noy."}
+            if self._is_stale(opt_key, settings):
+                return {"ok": False, "error": "Option price stale - entry skip."}
+            open_n = [t for t in self._today(mode, "OPTION") if t["status"] == "OPEN"]
+            if open_n:
+                if any(t.get("optType") != opt_side for t in open_n):
+                    return {"ok": False, "error": "Opposite NIFTY position open - hedge entry blocked."}
+                if not all(t.get("beMoved") for t in open_n):
+                    return {"ok": False, "error": "1st NIFTY trade breakeven-safe na howa porjonto 2nd entry nei."}
             ok_g, rsn = self.can_open("OPTION", strike_sym, mode, settings, {opt_key: opt_ltp})
             if not ok_g:
                 return {"ok": False, "error": rsn}
@@ -2157,7 +2424,7 @@ class UnifiedTradeEngine:
                 if er.get("fillPrice", 0) > 0:
                     opt_ltp = float(er["fillPrice"])
             else:
-                opt_ltp = opt_ltp + float(settings.get("demoSlipOptPts", 1.0))
+                opt_ltp = self._book_price(opt_key, "BUY", opt_ltp, settings) or (opt_ltp + float(settings.get("demoSlipOptPts", 1.0)))
                 lots_eff = sz["lots"]
             opt_sl = tick_round(max(0.05, opt_ltp - sl_pts))
             opt_t1 = tick_round(opt_ltp + max(14.0, sl_pts * float(settings.get("optFastT1Mult", 1.25))))
@@ -2200,6 +2467,95 @@ class UnifiedTradeEngine:
             self._save(tr)
             return {"ok": True, "trade": tr, "message": f"{mode} {ik} BUY {lots_eff} Lot {tr['sym']} @ Rs {round2(opt_ltp)}"}
 
+    def open_stock_option_trade(self, so_sig: Dict[str, Any], mode: str, settings: Dict[str, Any], source: str = "AUTO") -> Dict[str, Any]:
+        """Opens Fixed 1-Lot Stock ATM Option trade (DEMO-first) with completely separate book & 45m per-stock cooldown."""
+        with self.lock:
+            opt_side = so_sig.get("side", "WAIT")
+            if opt_side not in ("CALL", "PUT"):
+                return {"ok": False, "error": "Stock Option signal WAIT."}
+            under = str(so_sig.get("sym", "")).upper()
+            if not under:
+                return {"ok": False, "error": "Underlying symbol missing."}
+            if source == "AUTO":
+                sl_rem = int(self.stk_opt_sl_cooldowns.get(under, 0.0) - now_ist().timestamp())
+                if sl_rem > 0:
+                    return {"ok": False, "error": f"{under} Stock Opt SL cooldown active ({(sl_rem + 59) // 60}m baki)."}
+                if not self._check_flip_cooldown("SO_" + under, opt_side, settings):
+                    return {"ok": False, "error": f"{under} flip cooldown active."}
+            exch = so_sig.get("optExch", "NFO")
+            strike_sym = so_sig.get("tradingsymbol") or so_sig.get("strikeName", f"{under}_ATM")
+            opt_key = so_sig.get("optKey", "")
+            opt_ltp = float(so_sig.get("optLtp", 0.0))
+            opt_sl = float(so_sig.get("optSl", 0.0))
+            lot_sz = int(so_sig.get("lotSize", 0))
+            if opt_ltp <= 1.0 or opt_sl <= 0 or lot_sz <= 0:
+                return {"ok": False, "error": "Live Stock Option premium/lot ready noy."}
+            ok_g, rsn = self.can_open("STOCK_OPTION", strike_sym, mode, settings, {opt_key: opt_ltp}, under_sym=under)
+            if not ok_g:
+                return {"ok": False, "error": rsn}
+            if self._is_stale(opt_key, settings):
+                return {"ok": False, "error": f"{under} option price stale - entry skip."}
+            lots_eff = 1
+            qty = lot_sz * lots_eff
+            sl_pts = max(1.0, opt_ltp - opt_sl)
+            entry_oid, fill_verified = "", False
+            sym_tok = so_sig.get("symboltoken", "")
+            if mode == "LIVE":
+                if not sym_tok:
+                    return {"ok": False, "error": "Stock Option token paoa jayni."}
+                er = self._enter_live(exch, strike_sym, sym_tok, "BUY", qty, opt_ltp, "STOCK_OPTION")
+                if not er.get("ok"):
+                    self._set_cooldown(strike_sym, 60 if er.get("notfilled") else 300)
+                    return er
+                entry_oid, fill_verified, qty = er.get("orderId", ""), bool(er.get("verified")), int(er.get("qty", qty))
+                if er.get("fillPrice", 0) > 0:
+                    opt_ltp = float(er["fillPrice"])
+            else:
+                opt_ltp = self._book_price(opt_key, "BUY", opt_ltp, settings) or (opt_ltp + min(float(settings.get("demoSlipOptPts", 1.0)), round2(opt_ltp * 0.006)))
+            opt_sl = tick_round(max(0.05, opt_ltp - sl_pts))
+            opt_t1 = tick_round(opt_ltp + max(2.0, sl_pts * float(settings.get("optFastT1Mult", 1.25))))
+            opt_t2 = tick_round(opt_ltp + sl_pts * float(settings.get("rrTarget2", 2.5)))
+            dt = now_ist()
+            pkey = "OPTC_" + str(sym_tok or strike_sym)
+            try:
+                _eng = self.om.eng
+                _ti = dict(_eng.tokens.get(opt_key, {}))
+                with _eng.lock:
+                    _eng.tokens[pkey] = {
+                        "token": sym_tok, "exch": exch, "symbol": strike_sym, "strike": _ti.get("strike", so_sig.get("strike", 0)),
+                        "optType": _ti.get("optType", "CE" if opt_side == "CALL" else "PE"), "lotSize": lot_sz,
+                        "under": under, "isStockOpt": True
+                    }
+            except Exception:
+                pass
+            tr = {
+                "id": f"SO-{mode[0]}-{int(dt.timestamp() * 1000)}", "date": dt.strftime("%Y-%m-%d"),
+                "entryTime": dt.strftime("%H:%M:%S"), "exitTime": "", "openTs": dt.timestamp(),
+                "mode": mode, "segment": "STOCK_OPTION", "source": source, "exchange": exch,
+                "underSym": under, "expiryLabel": so_sig.get("expiryLabel", ""),
+                "sym": so_sig.get("strikeName", strike_sym), "tradingsymbol": strike_sym, "symboltoken": sym_tok,
+                "priceKey": pkey, "side": "BUY", "optType": opt_side, "qty": qty, "remQty": qty, "lotSize": lot_sz,
+                "leverageLabel": f"1 Lot ({qty})", "entryPrice": round2(opt_ltp), "peakPrice": round2(opt_ltp),
+                "initSl": round2(opt_sl), "currSl": round2(opt_sl), "t1": round2(opt_t1), "t2": round2(opt_t2),
+                "riskPerShare": round2(sl_pts),
+                "dynBePts": round2(max(1.5, sl_pts * float(settings.get("optQuickBeMult", 0.80)))),
+                "dynTrailPts": round2(max(1.2, sl_pts * float(settings.get("optPeakTrailMult", 0.60)))),
+                "prob": so_sig.get("activeProb", 0), "beMoved": False, "t1Booked": False,
+                "orders": 1, "lastLp": round2(opt_ltp), "realizedPnl": 0.0, "grossPnl": 0.0, "charges": 0.0,
+                "netPnl": 0.0, "exitPrice": 0.0, "exitReason": "", "status": "OPEN",
+                "entryOrderId": entry_oid, "slOrderId": "", "fillVerified": fill_verified
+            }
+            self.trades.append(tr)
+            self.last_flip["SO_" + under] = (opt_side, dt.timestamp())
+            self._save(tr)
+            if mode == "LIVE" and not self._place_protective_sl(tr):
+                self._alert(f"{tr['sym']}: broker SL place FAILED - flattening position")
+                if not self._close(tr, opt_ltp, "SL PLACE FAIL", slip=False):
+                    self._set_kill(True)
+                return {"ok": False, "error": "Broker SL place hoyni - position exit kora hocche."}
+            self._save(tr)
+            return {"ok": True, "trade": tr, "message": f"{mode} STKOPT BUY 1 Lot {tr['sym']} @ Rs {round2(opt_ltp)}"}
+
     def _finalize(self, t: Dict[str, Any], exit_px: float, reason: str):
         dt = now_ist()
         rem = int(t["remQty"])
@@ -2219,6 +2575,11 @@ class UnifiedTradeEngine:
             if cd_m > 0:
                 ik = str(t.get("indexKey") or "NIFTY").upper()
                 self.opt_sl_cooldowns[ik] = dt.timestamp() + cd_m * 60
+        elif t.get("segment") == "STOCK_OPTION" and net_pnl < 0:
+            cd_m = int(load_settings().get("stockOptSlCooldownMin", 45))
+            if cd_m > 0:
+                us = str(t.get("underSym") or t.get("sym") or "").upper()
+                self.stk_opt_sl_cooldowns[us] = dt.timestamp() + cd_m * 60
         self._save(t)
 
     def _close(self, t: Dict[str, Any], exit_px: float, reason: str, slip: bool = True) -> bool:
@@ -2252,9 +2613,14 @@ class UnifiedTradeEngine:
         elif t["mode"] == "DEMO" and slip:
             st = load_settings()
             exit_s = "SELL" if t["side"] == "BUY" else "BUY"
-            sp = (float(st.get("demoSlipOptPts", 1.0)) if t["segment"] == "OPTION"
-                  else exit_px * float(st.get("demoSlipEqPct", 0.03)) / 100.0)
-            exit_px = max(0.05, exit_px - sp if exit_s == "SELL" else exit_px + sp)
+            sp = (min(float(st.get("demoSlipOptPts", 1.0)), round2(exit_px * 0.006)) if t["segment"] == "STOCK_OPTION"
+                  else (float(st.get("demoSlipOptPts", 1.0)) if t["segment"] == "OPTION"
+                  else exit_px * float(st.get("demoSlipEqPct", 0.03)) / 100.0))
+            book = self._book_price(t["priceKey"], exit_s, exit_px, st) if t["segment"] != "EQUITY" else 0.0
+            if book > 0:
+                exit_px = min(exit_px, book) if exit_s == "SELL" else max(exit_px, book)
+            else:
+                exit_px = max(0.05, exit_px - sp if exit_s == "SELL" else exit_px + sp)
         self._finalize(t, exit_px, reason)
         return True
 
@@ -2306,8 +2672,8 @@ class UnifiedTradeEngine:
                 sl = float(t["currSl"])
                 if (is_buy and lp <= sl) or ((not is_buy) and lp >= sl):
                     crossed = (prev > sl >= lp) if is_buy else (prev < sl <= lp)
-                    px = sl if crossed else (min(lp, sl) if is_buy else max(lp, sl))
-                    rsn = "PEAK TRAIL SL" if (t["segment"] == "OPTION" and t["beMoved"]) else (
+                    px = sl if (crossed and t["mode"] == "LIVE") else (min(lp, sl) if is_buy else max(lp, sl))   # v3.7: DEMO fills gap-through price
+                    rsn = "PEAK TRAIL SL" if (t["segment"] in ("OPTION", "STOCK_OPTION") and t["beMoved"]) else (
                         "TRAIL SL" if t["t1Booked"] else (
                             "PROFIT LOCK SL" if (t["segment"] == "EQUITY" and int(t.get("lockStage", 0)) >= 2)
                             else ("BREAKEVEN" if t["beMoved"] else "SL HIT")
@@ -2320,7 +2686,7 @@ class UnifiedTradeEngine:
                     self._close(t, t["t2"], "TARGET 2", slip=False)
                     continue
 
-                if t["segment"] == "OPTION" and (not t["beMoved"]) and (now_ts - float(t.get("openTs", now_ts))) >= theta_stop_sec:
+                if t["segment"] in ("OPTION", "STOCK_OPTION") and (not t["beMoved"]) and (now_ts - float(t.get("openTs", now_ts))) >= theta_stop_sec:
                     if lp < t["entryPrice"] + quick_be_pts * 0.7:
                         self._close(t, lp, "THETA TIME-STOP")
                         continue
@@ -2329,7 +2695,7 @@ class UnifiedTradeEngine:
                     bq = 0
                     if enable_partial:
                         ls = int(t.get("lotSize", 1))
-                        bq = ((t["remQty"] // (2 * ls)) * ls) if (t["segment"] == "OPTION" and t["remQty"] >= 2 * ls) else (
+                        bq = ((t["remQty"] // (2 * ls)) * ls) if (t["segment"] in ("OPTION", "STOCK_OPTION") and t["remQty"] >= 2 * ls) else (
                             max(1, t["remQty"] // 2) if (t["segment"] == "EQUITY" and t["remQty"] >= 2) else 0
                         )
                     fill = t["t1"]
@@ -2348,7 +2714,7 @@ class UnifiedTradeEngine:
                     t["t1Booked"] = True
                     t["beMoved"] = True
                     new_sl = tick_round(
-                        max(t["currSl"], t["peakPrice"] - peak_trail_pts) if t["segment"] == "OPTION"
+                        max(t["currSl"], t["peakPrice"] - peak_trail_pts) if t["segment"] in ("OPTION", "STOCK_OPTION")
                         else (t["entryPrice"] + (rps * 0.35 if is_buy else -rps * 0.35))
                     )
                     if (is_buy and new_sl < lp) or ((not is_buy) and new_sl > lp):
@@ -2379,17 +2745,18 @@ class UnifiedTradeEngine:
                             self._resync_sl(t)
                         self._save(t)
                 elif not t["beMoved"]:
-                    be_trig = (t["entryPrice"] + min(rps, quick_be_pts)) if t["segment"] == "OPTION" else (
+                    be_trig = (t["entryPrice"] + min(rps, quick_be_pts)) if t["segment"] in ("OPTION", "STOCK_OPTION") else (
                         (t["entryPrice"] + rps) if is_buy else (t["entryPrice"] - rps)
                     )
                     if (is_buy and lp >= be_trig) or ((not is_buy) and lp <= be_trig):
-                        t["currSl"] = tick_round(t["entryPrice"] + 2.0) if t["segment"] == "OPTION" else round2(t["entryPrice"])
+                        be_pad = min(2.0, round2(rps * 0.15)) if t["segment"] == "STOCK_OPTION" else 2.0
+                        t["currSl"] = tick_round(t["entryPrice"] + be_pad) if t["segment"] in ("OPTION", "STOCK_OPTION") else round2(t["entryPrice"])
                         t["beMoved"] = True
                         if t["mode"] == "LIVE":
                             self._resync_sl(t)
                         self._save(t)
 
-                if t["segment"] == "OPTION" and t["beMoved"] and t["remQty"] > 0:
+                if t["segment"] in ("OPTION", "STOCK_OPTION") and t["beMoved"] and t["remQty"] > 0:
                     cand_sl = tick_round(float(t["peakPrice"]) - peak_trail_pts)
                     if cand_sl > t["currSl"] and cand_sl < lp:
                         t["currSl"] = cand_sl
@@ -2404,8 +2771,17 @@ class UnifiedTradeEngine:
                             self._resync_sl(t)
                         self._save(t)
 
-    def auto_run(self, stocks: List[Dict[str, Any]], best_opt: Dict[str, Any], settings: Dict[str, Any], mkt_open: bool):
+    def auto_run(self, stocks: List[Dict[str, Any]], best_opt: Dict[str, Any], settings: Dict[str, Any],
+                 mkt_open: bool, stock_opts: Optional[List[Dict[str, Any]]] = None):
         if not mkt_open and not ALLOW_CLOSED_SIGNALS:
+            self.signal_hold.clear()
+            return
+        try:
+            lh, lm = map(int, str(settings.get("demoLastEntryTime", "14:45")).split(":"))
+        except Exception:
+            lh, lm = 14, 45
+        _n = now_ist()
+        if not ALLOW_CLOSED_SIGNALS and _n.hour * 60 + _n.minute >= lh * 60 + lm:
             self.signal_hold.clear()
             return
         eq_min = int(settings.get("autoMinPct", 72))
@@ -2413,7 +2789,19 @@ class UnifiedTradeEngine:
                        key=lambda x: x["prob"], reverse=True)
         opt_ok = (best_opt.get("side") in ("CALL", "PUT") and not best_opt.get("locked")
                   and best_opt.get("activeProb", 0) >= int(settings.get("optAutoMinPct", 72)) and best_opt.get("premiumOk", True))
-        active = {"EQ_" + c["sym"] for c in cands} | ({"OPT_" + best_opt.get("indexKey", "NIFTY")} if opt_ok else set())
+        so_min = int(settings.get("stockOptAutoMinPct", 72))
+        so_cands = sorted(
+            [so for so in (stock_opts or [])
+             if so.get("side") in ("CALL", "PUT") and not so.get("locked")
+             and so.get("activeProb", 0) >= so_min and so.get("premiumOk", True)],
+            key=lambda x: (x.get("activeProb", 0), 1 if x.get("futAligned") else 0),
+            reverse=True
+        )
+        active = (
+            {"EQ_" + c["sym"] for c in cands}
+            | ({"OPT_" + best_opt.get("indexKey", "NIFTY")} if opt_ok else set())
+            | {"SO_" + so["sym"] for so in so_cands}
+        )
         for k in list(self.signal_hold):          # signal vanished -> its hold timer must restart next time
             if k not in active: self.signal_hold.pop(k, None)
         for st in cands:
@@ -2430,6 +2818,11 @@ class UnifiedTradeEngine:
                     self.open_option_trade(best_opt, "DEMO", settings, "AUTO")
                 if self.live_auto_option and not self.kill_switched and self._live_auto_allowed(settings):
                     self.open_option_trade(best_opt, "LIVE", settings, "AUTO")
+        if is_stock_options_enabled(settings) and settings.get("demoAutoStockOption", True):
+            for so in so_cands:
+                if not self._signal_confirmed_hold("SO_" + so["sym"], so["side"], settings):
+                    continue
+                self.open_stock_option_trade(so, "DEMO", settings, "AUTO")
 
     def demo_proof(self, settings: Dict[str, Any]) -> Dict[str, Any]:
         """LIVE-auto unlock condition: a real DEMO track record (never counts simulator trades - separate store)."""
@@ -2527,11 +2920,15 @@ class UnifiedTradeEngine:
                 orders.append({"time": t.get("exitTime", ""), "sym": t["sym"], "type": opp, "qty": q_exit, "price": t.get("exitPrice", 0.0), "status": "COMPLETE",
                                "orderId": tag + "X", "segment": t["segment"], "tag": t.get("exitReason", "EXIT")})
         orders.sort(key=lambda o: o["time"], reverse=True)
-        opt, eq = seg_book("OPTION", "optionCapital"), seg_book("EQUITY", "tradeCapital")
+        opt = seg_book("OPTION", "optionCapital")
+        eq = seg_book("EQUITY", "tradeCapital")
+        so = seg_book("STOCK_OPTION", "stockOptCapital")
         return {"date": today, "note": "DEMO ONLY - real market prices, simulated fills. No real order is ever sent.",
-                "option": opt, "equity": eq,
-                "total": {"dayPnl": round2(opt["dayPnl"] + eq["dayPnl"]), "realized": round2(opt["realized"] + eq["realized"]),
-                          "unrealized": round2(opt["unrealized"] + eq["unrealized"]), "charges": round2(opt["charges"] + eq["charges"])},
+                "option": opt, "equity": eq, "stockOption": so,
+                "total": {"dayPnl": round2(opt["dayPnl"] + eq["dayPnl"] + so["dayPnl"]),
+                          "realized": round2(opt["realized"] + eq["realized"] + so["realized"]),
+                          "unrealized": round2(opt["unrealized"] + eq["unrealized"] + so["unrealized"]),
+                          "charges": round2(opt["charges"] + eq["charges"] + so["charges"])},
                 "orders": orders}
 
     def eod_summary(self, mode: str, date_str: Optional[str] = None,
@@ -2592,7 +2989,8 @@ class UnifiedTradeEngine:
         return {
             "date": d_str, "mode": mode, "combined": agg(rows),
             "equity": agg([r for r in rows if r["segment"] == "EQUITY"]),
-            "option": agg([r for r in rows if r["segment"] == "OPTION"])
+            "option": agg([r for r in rows if r["segment"] == "OPTION"]),
+            "stockOption": agg([r for r in rows if r["segment"] == "STOCK_OPTION"])
         }
 
 
@@ -2620,6 +3018,9 @@ class MStockMultiIndexEngine:
         self.opt_pools: Dict[str, List[Tuple[Any, int, str, str, str, int]]] = {k: [] for k in INDEX_SPECS}
         self.fut_pools: Dict[str, List[Tuple[Any, str, str, int]]] = {k: [] for k in INDEX_SPECS}
         self.opt_meta: Dict[str, Dict[str, Any]] = {}
+        self.stk_opt_pools: Dict[str, List[Tuple[Any, float, str, str, str, int]]] = {}
+        self.stk_fut_pools: Dict[str, List[Tuple[Any, str, str, int]]] = {}
+        self.stk_opt_meta: Dict[str, Dict[str, Any]] = {}
         self.oi_base: Dict[str, Dict[str, float]] = {}
         self.fut_base: Dict[str, Dict[str, float]] = {}
         self._oi_file = os.path.join(DATA_DIR, "oi_base.json")
@@ -2775,7 +3176,7 @@ class MStockMultiIndexEngine:
         self.mode_label = "CONNECTING m.STOCK..."
         self.last_error = ""
         threading.Thread(target=self.bootstrap, daemon=True).start()
-        return {"ok": True, "message": "m.Stock Token verified! EquityPulse v3.2 Pro Engine started."}
+        return {"ok": True, "message": "m.Stock Token verified! NiftyPulse Planner Pro v3.7 Engine started."}
 
     @staticmethod
     def _parse_expiry(s: str):
@@ -2839,7 +3240,7 @@ class MStockMultiIndexEngine:
             except Exception:
                 pass
         today_d = now_ist().date()
-        max_exp = today_d + timedelta(days=45)
+        max_exp = today_d + timedelta(days=70)
         keep: List[Dict[str, Any]] = []
         r = requests.get(f"{MSTOCK_BASE}/openapi/typeb/instruments/OpenAPIScripMaster",
                          headers=self._headers(tok), timeout=90, stream=True)
@@ -2856,24 +3257,30 @@ class MStockMultiIndexEngine:
             ex, inst = n["exch"], n["inst"]
             if ex in ("NSE", "BSE") and ("IDX" in inst or "INDEX" in inst or (ex == "BSE" and inst == "" and not n["tsym"].upper().endswith("-EQ"))):
                 keep.append(n)
-            elif ex == "NSE" and inst in ("EQ", "") and n["tsym"].upper().endswith("-EQ"):
-                if n["tsym"].upper()[:-3] in wanted_set:
-                    keep.append(n)
-            elif ex in ("NFO", "BFO") and inst.startswith("OPT"):
+            elif _eq_base_match(n, wanted_set)[0]:
+                keep.append(n)
+            elif ex == "NFO" and inst.startswith("OPT"):
                 exp = self._parse_expiry(n["expiry"])
                 if exp and today_d <= exp <= max_exp:
+                    matched_idx = False
                     for sp in INDEX_SPECS.values():
                         if ex == sp["optExch"] and (n["a"] in sp["optUnder"] or n["b"] in sp["optUnder"]):
                             keep.append(n)
+                            matched_idx = True
                             break
-            elif ex in ("NFO", "BFO") and inst.startswith("FUT"):
+                    if (not matched_idx) and (n["a"] in wanted_set or n["b"] in wanted_set):
+                        keep.append(n)
+            elif ex == "NFO" and inst.startswith("FUT"):
                 exp = self._parse_expiry(n["expiry"])
                 if exp and today_d <= exp <= max_exp:
-                    for ik in ("NIFTY", "BANKNIFTY"):
-                        sp = INDEX_SPECS[ik]
+                    matched_idx = False
+                    for sp in INDEX_SPECS.values():
                         if ex == sp["optExch"] and (n["a"] in sp["optUnder"] or n["b"] in sp["optUnder"]):
                             keep.append(n)
+                            matched_idx = True
                             break
+                    if (not matched_idx) and (n["a"] in wanted_set or n["b"] in wanted_set):
+                        keep.append(n)
 
         if "csv" in ctype or "text/plain" in ctype:
             lines = (ln.decode("utf-8", errors="ignore") for ln in r.iter_lines())
@@ -2908,24 +3315,29 @@ class MStockMultiIndexEngine:
         rows = self._load_scrip_master(tok, wanted)
         today_d = now_ist().date()
         tokens = {k: {"token": sp["defaultSpotTok"], "exch": sp["spotExch"], "symbol": sp["label"]} for k, sp in INDEX_SPECS.items()}
+        wanted_set = set(wanted)
         pools: Dict[str, List[Tuple[Any, int, str, str, str, int]]] = {k: [] for k in INDEX_SPECS}
         fpools: Dict[str, List[Tuple[Any, str, str, int]]] = {k: [] for k in INDEX_SPECS}
+        so_pools: Dict[str, List[Tuple[Any, float, str, str, str, int]]] = {}
+        sf_pools: Dict[str, List[Tuple[Any, str, str, int]]] = {}
         for n in rows:
             ex, inst = n["exch"], n["inst"]
             if ex in ("NSE", "BSE") and ("IDX" in inst or "INDEX" in inst or (ex == "BSE" and inst == "" and not n["tsym"].upper().endswith("-EQ"))):
                 for ik, sp in INDEX_SPECS.items():
                     if ex == sp["spotExch"] and (n["a"] in sp["names"] or n["b"] in sp["names"] or n["tsym"].upper() in sp["names"]):
                         tokens[ik] = {"token": n["token"], "exch": ex, "symbol": n["tsym"]}
-            elif ex == "NSE" and n["tsym"].upper().endswith("-EQ"):
-                base = n["tsym"].upper()[:-3]
-                if base in wanted:
-                    tokens[base] = {"token": n["token"], "exch": "NSE", "symbol": n["tsym"]}
-            elif ex in ("NFO", "BFO") and inst.startswith("OPT"):
+            elif _eq_base_match(n, wanted_set)[0]:
+                base, has_eq = _eq_base_match(n, wanted_set)
+                if has_eq or base not in tokens:
+                    tokens[base] = {"token": n["token"], "exch": "NSE", "symbol": n["tsym"] if has_eq else f"{base}-EQ"}
+            elif ex == "NFO" and inst.startswith("OPT"):
                 exp = self._parse_expiry(n["expiry"])
                 if not exp or exp < today_d:
                     continue
+                matched_idx = False
                 for ik, sp in INDEX_SPECS.items():
                     if ex == sp["optExch"] and (n["a"] in sp["optUnder"] or n["b"] in sp["optUnder"]):
+                        matched_idx = True
                         try:
                             rv = float(n["strike"] or 0)
                             st_k = int(round(rv / 100.0)) if rv >= 100000 else int(round(rv))
@@ -2935,16 +3347,37 @@ class MStockMultiIndexEngine:
                                 pools[ik].append((exp, st_k, ot, n["token"], n["tsym"], lot))
                         except Exception:
                             pass
-            elif ex in ("NFO", "BFO") and inst.startswith("FUT"):
+                if not matched_idx:
+                    under = n["b"] if n["b"] in wanted_set else (n["a"] if n["a"] in wanted_set else "")
+                    if under:
+                        try:
+                            rv = float(n["strike"] or 0)
+                            st_f = round(rv / 100.0, 2) if rv >= 50000 else round(rv, 2)
+                            ot = "CE" if n["tsym"].upper().endswith("CE") else ("PE" if n["tsym"].upper().endswith("PE") else "")
+                            lot = int(float(n["lot"])) if n["lot"] else 0
+                            if ot and st_f > 0 and lot > 0:
+                                so_pools.setdefault(under, []).append((exp, st_f, ot, n["token"], n["tsym"], lot))
+                        except Exception:
+                            pass
+            elif ex == "NFO" and inst.startswith("FUT"):
                 exp = self._parse_expiry(n["expiry"])
                 if not exp or exp < today_d:
                     continue
-                for ik in ("NIFTY", "BANKNIFTY"):
-                    sp = INDEX_SPECS[ik]
+                matched_idx = False
+                for ik, sp in INDEX_SPECS.items():
                     if ex == sp["optExch"] and (n["a"] in sp["optUnder"] or n["b"] in sp["optUnder"]):
+                        matched_idx = True
                         try:
                             lot = int(float(n["lot"])) if n["lot"] else sp["defaultLot"]
                             fpools[ik].append((exp, n["token"], n["tsym"], lot))
+                        except Exception:
+                            pass
+                if not matched_idx:
+                    under = n["b"] if n["b"] in wanted_set else (n["a"] if n["a"] in wanted_set else "")
+                    if under:
+                        try:
+                            lot = int(float(n["lot"])) if n["lot"] else 0
+                            sf_pools.setdefault(under, []).append((exp, n["token"], n["tsym"], lot))
                         except Exception:
                             pass
 
@@ -2976,6 +3409,8 @@ class MStockMultiIndexEngine:
             self.tokens = tokens
             self.opt_pools = {k: sorted(v, key=lambda x: (x[0], x[1])) for k, v in pools.items()}
             self.fut_pools = {k: sorted(v, key=lambda x: x[0]) for k, v in fpools.items()}
+            self.stk_opt_pools = {k: sorted(v, key=lambda x: (x[0], x[1])) for k, v in so_pools.items()}
+            self.stk_fut_pools = {k: sorted(v, key=lambda x: x[0]) for k, v in sf_pools.items()}
             self.token_to_key = {v["token"]: k for k, v in tokens.items()}
 
     def sync_tickers(self):
@@ -2997,16 +3432,21 @@ class MStockMultiIndexEngine:
                 is_eq = (
                     v.get("exch") == "NSE" and k not in INDEX_SPECS
                     and "_CE_" not in k and "_PE_" not in k
-                    and not k.startswith(("OPTC_", "OI_", "FUT_"))
+                    and not k.startswith(("OPTC_", "OI_", "FUT_", "STKOPT_", "STKFUT_"))
                 )
                 if is_eq and k not in wanted_set and k not in open_eq:
                     self.tokens.pop(k, None)
                     self.live_ticks.pop(k, None)
+                elif k.startswith(("STKOPT_", "STKFUT_")):
+                    u_s = k.split("_")[1] if "_" in k else ""
+                    if u_s and u_s not in wanted_set:
+                        self.tokens.pop(k, None)
+                        self.live_ticks.pop(k, None)
             existing_eq = {
                 k for k, v in self.tokens.items()
                 if v.get("exch") == "NSE" and k not in INDEX_SPECS
                 and "_CE_" not in k and "_PE_" not in k
-                and not k.startswith(("OPTC_", "OI_", "FUT_"))
+                and not k.startswith(("OPTC_", "OI_", "FUT_", "STKOPT_", "STKFUT_"))
             }
             self.token_to_key = {v["token"]: k for k, v in self.tokens.items()}
 
@@ -3018,15 +3458,44 @@ class MStockMultiIndexEngine:
         except Exception as e:
             self.last_error = f"Ticker sync ScripMaster err: {e}"[:180]
             return
+        today_d = now_ist().date()
         added = []
         with self.lock:
             for n in rows:
-                if n["exch"] == "NSE" and n["tsym"].upper().endswith("-EQ"):
-                    base = n["tsym"].upper()[:-3]
-                    if base in missing and base not in self.tokens:
-                        self.tokens[base] = {"token": n["token"], "exch": "NSE", "symbol": n["tsym"]}
-                        self.token_to_key[n["token"]] = base
-                        added.append(base)
+                ex, inst = n["exch"], n["inst"]
+                _eb, _heq = _eq_base_match(n, set(missing))
+                if _eb and (_heq or _eb not in self.tokens):
+                    if _eb not in added:
+                        added.append(_eb)
+                    self.tokens[_eb] = {"token": n["token"], "exch": "NSE", "symbol": n["tsym"] if _heq else f"{_eb}-EQ"}
+                    self.token_to_key[n["token"]] = _eb
+                elif ex == "NFO" and inst.startswith("OPT"):
+                    exp = self._parse_expiry(n["expiry"])
+                    under = n["b"] if n["b"] in wanted_set else (n["a"] if n["a"] in wanted_set else "")
+                    if exp and exp >= today_d and under in missing:
+                        try:
+                            rv = float(n["strike"] or 0)
+                            st_f = round(rv / 100.0, 2) if rv >= 50000 else round(rv, 2)
+                            ot = "CE" if n["tsym"].upper().endswith("CE") else ("PE" if n["tsym"].upper().endswith("PE") else "")
+                            lot = int(float(n["lot"])) if n["lot"] else 0
+                            if ot and st_f > 0 and lot > 0:
+                                self.stk_opt_pools.setdefault(under, []).append((exp, st_f, ot, n["token"], n["tsym"], lot))
+                        except Exception:
+                            pass
+                elif ex == "NFO" and inst.startswith("FUT"):
+                    exp = self._parse_expiry(n["expiry"])
+                    under = n["b"] if n["b"] in wanted_set else (n["a"] if n["a"] in wanted_set else "")
+                    if exp and exp >= today_d and under in missing:
+                        try:
+                            lot = int(float(n["lot"])) if n["lot"] else 0
+                            self.stk_fut_pools.setdefault(under, []).append((exp, n["token"], n["tsym"], lot))
+                        except Exception:
+                            pass
+            for k in added:
+                if k in self.stk_opt_pools:
+                    self.stk_opt_pools[k].sort(key=lambda x: (x[0], x[1]))
+                if k in self.stk_fut_pools:
+                    self.stk_fut_pools[k].sort(key=lambda x: x[0])
         if added:
             self._seed_history(tok, only_keys=added)
             req = {"NSE": [self.tokens[k]["token"] for k in added if k in self.tokens]}
@@ -3040,7 +3509,11 @@ class MStockMultiIndexEngine:
                         if qv.get("close", 0) > 0:
                             self.prev_close[k] = qv["close"]
                         self.live_ticks[k] = {"ltp": qv["ltp"], "oi": qv.get("oi", 0), "vol": qv.get("vol", 0), "ts": now_ts}
-            logger.info("Admin 15-stock auto-sync added: %s", added)
+            for k in added:
+                sp_px = self.live_ticks.get(k, {}).get("ltp", 0.0) or (self.bars_5m.get(k, [{}])[-1].get("c", 0.0) if self.bars_5m.get(k) else 0.0)
+                if sp_px > 0:
+                    self._assign_stock_options(k, sp_px, s)
+            logger.info("Admin 15-stock auto-sync added (+F&O): %s", added)
 
     def _assign_index_options(self, idx_key: str, spot: float, settings: Dict[str, Any]):
         pool = self.opt_pools.get(idx_key) or []
@@ -3087,6 +3560,54 @@ class MStockMultiIndexEngine:
             self.opt_meta[idx_key] = {"atm": atm, "expiry": exp_dt.strftime("%d %b"), "expiryLabel": exp_lbl, "lotSize": lot_sz}
             self.token_to_key = {v["token"]: k for k, v in self.tokens.items()}
 
+    def _assign_stock_options(self, sym: str, spot: float, settings: Dict[str, Any]):
+        """Assigns nearest ATM CE + ATM PE (with 3-day monthly expiry auto-roll) and near-month Stock Future."""
+        pool = self.stk_opt_pools.get(sym) or []
+        if spot <= 0 or not pool:
+            return
+        roll_dte = int(settings.get("stockOptRollDte", 3))
+        exp_dt, exp_lbl = select_stock_opt_expiry([x[0] for x in pool], now_ist().date(), roll_dte=roll_dte)
+        if not exp_dt:
+            return
+        exp_rows = [x for x in pool if x[0] == exp_dt]
+        strikes = sorted({x[1] for x in exp_rows})
+        if not strikes:
+            return
+        atm = min(strikes, key=lambda st: abs(st - spot))
+        diffs = [round(strikes[i] - strikes[i - 1], 2) for i in range(1, len(strikes)) if strikes[i] > strikes[i - 1]]
+        step = min(diffs) if diffs else max(1.0, round(spot * 0.01, 2))
+        with self.lock:
+            prev_m = self.stk_opt_meta.get(sym, {})
+            if prev_m.get("atm") == atm and prev_m.get("expiry") == exp_dt.strftime("%d %b"):
+                return
+            lot_sz = 0
+            for ot in ("CE", "PE"):
+                k = f"STKOPT_{sym}_{ot}_ATM"
+                match = next((x for x in exp_rows if x[1] == atm and x[2] == ot), None)
+                if match:
+                    _, st_v, _, tk, tsym, lot = match
+                    prev_tk = self.tokens.get(k, {}).get("token", "")
+                    if prev_tk and prev_tk != tk:
+                        self.opt_bars_1m.pop(k, None)
+                        self.opt_cum_vol.pop(k, None)
+                    self.tokens[k] = {
+                        "token": tk, "exch": "NFO", "symbol": tsym, "strike": st_v,
+                        "optType": ot, "lotSize": lot, "under": sym, "isStockOpt": True
+                    }
+                    lot_sz = lot
+            fp = self.stk_fut_pools.get(sym) or []
+            if fp:
+                fmatch = next((x for x in fp if x[0] == exp_dt), fp[0])
+                _, ftk, fsym, flot = fmatch
+                self.tokens[f"STKFUT_{sym}"] = {
+                    "token": ftk, "exch": "NFO", "symbol": fsym, "lotSize": flot or lot_sz, "under": sym
+                }
+            self.stk_opt_meta[sym] = {
+                "atm": atm, "step": step, "expiry": exp_dt.strftime("%d %b"),
+                "expiryLabel": exp_lbl, "lotSize": lot_sz
+            }
+            self.token_to_key = {v["token"]: k for k, v in self.tokens.items()}
+
     def _fetch_quotes(self, tok: str, req: Dict[str, List[str]]) -> Dict[str, Dict[str, Any]]:
         out = {}
         for ex, toks in req.items():
@@ -3125,10 +3646,23 @@ class MStockMultiIndexEngine:
                                 return 0.0
 
                             ltp = f("ltp", "lastTradedPrice", "last_price")
+                            bid_p = ask_p = 0.0
+                            dep = it.get("depth")
+                            if isinstance(dep, dict):
+                                try:
+                                    b_arr = dep.get("buy") or []
+                                    s_arr = dep.get("sell") or []
+                                    if b_arr and isinstance(b_arr[0], dict):
+                                        bid_p = float(b_arr[0].get("price", 0) or 0)
+                                    if s_arr and isinstance(s_arr[0], dict):
+                                        ask_p = float(s_arr[0].get("price", 0) or 0)
+                                except Exception:
+                                    pass
                             if tk and ltp > 0:
                                 out[tk] = {"ltp": round2(ltp), "open": round2(f("open", "openPrice")),
                                            "close": round2(f("close", "closedPrice")),
-                                           "vol": f("tradeVolume", "volume"), "oi": f("opnInterest", "openInterest")}
+                                           "vol": f("tradeVolume", "volume"), "oi": f("opnInterest", "openInterest"),
+                                           "bid": round2(bid_p), "ask": round2(ask_p)}
                     else:
                         self.stats["restFail"] += 1
                 except Exception as e:
@@ -3158,7 +3692,7 @@ class MStockMultiIndexEngine:
         with self.lock:
             items = [(k, dict(v)) for k, v in self.tokens.items() if (not only_keys or k in only_keys)]
         for k, info in items:
-            if "_CE_" in k or "_PE_" in k or k.startswith(("OI_", "FUT_", "OPTC_")):
+            if "_CE_" in k or "_PE_" in k or k.startswith(("OI_", "FUT_", "OPTC_", "STKOPT_", "STKFUT_")):
                 continue
             try:
                 bars = self._fetch_history_bars(tok, info["exch"], info["token"], "FIVE_MINUTE", start_5m, end_dt)
@@ -3353,14 +3887,39 @@ class MStockMultiIndexEngine:
                                 self.tokens[f"{ik}_{tag}_ITM"] = {"token": f"SIM_{ik}_{strike}{ot}", "exch": sp["optExch"], "symbol": f"{ik}{ex:%d%b%y}{strike}{ot}".upper(),
                                                                   "strike": strike, "optType": ot, "lotSize": sp["defaultLot"], "under": ik}
                             self.opt_meta[ik] = {"atm": atm, "expiry": ex.strftime("%d %b"), "expiryLabel": f"{ex:%d %b} (SIM)", "lotSize": sp["defaultLot"]}
+                    for sym in wanted:
+                        s_px = px.get(sym, 0.0)
+                        if s_px <= 0:
+                            continue
+                        s_step = 50.0 if s_px >= 2000 else (20.0 if s_px >= 800 else 10.0)
+                        s_atm = round(round(s_px / s_step) * s_step, 2)
+                        s_lot = max(50, int(round(600000.0 / max(100.0, s_px) / 25.0)) * 25)
+                        if self.stk_opt_meta.get(sym, {}).get("atm") != s_atm:
+                            ex = cur.date() + timedelta(days=12)
+                            for ot in ("CE", "PE"):
+                                self.tokens[f"STKOPT_{sym}_{ot}_ATM"] = {
+                                    "token": f"SIM_{sym}_{int(s_atm)}{ot}", "exch": "NFO",
+                                    "symbol": f"{sym}{ex:%d%b%y}{int(s_atm)}{ot}".upper(),
+                                    "strike": s_atm, "optType": ot, "lotSize": s_lot, "under": sym, "isStockOpt": True
+                                }
+                            self.tokens[f"STKFUT_{sym}"] = {
+                                "token": f"SIM_FUT_{sym}", "exch": "NFO", "symbol": f"{sym}{ex:%b%y}FUT".upper(),
+                                "lotSize": s_lot, "under": sym
+                            }
+                            self.stk_opt_meta[sym] = {"atm": s_atm, "step": s_step, "expiry": ex.strftime("%d %b"),
+                                                      "expiryLabel": f"{ex:%d %b} (SIM)", "lotSize": s_lot}
+                        f_oi = 100000.0 + (s_px - self.prev_close.get(sym, s_px)) * 120.0
+                        self.live_ticks[f"STKFUT_{sym}"] = {"ltp": round2(s_px * 1.001), "oi": max(10000.0, abs(f_oi)), "vol": 50000, "ts": time.time()}
                     for key, info in list(self.tokens.items()):
                         if not info.get("under") or not info.get("strike"): continue
-                        spot = px.get(info["under"], 0.0); stp = INDEX_SPECS[info["under"]]["step"]
+                        spot = px.get(info["under"], 0.0)
+                        if spot <= 0: continue
                         intr = (spot - info["strike"]) if info["optType"] == "CE" else (info["strike"] - spot)
-                        prem = max(8.0, 0.65 * intr + spot * 0.0045 * (1 - 0.3 * elapsed) + rnd.gauss(0, spot * 0.00004))
+                        tv_pct = 0.014 if info.get("isStockOpt") else 0.0045
+                        prem = max(2.0, 0.55 * max(0.0, intr) + spot * tv_pct * (1 - 0.25 * elapsed) + rnd.gauss(0, spot * 0.00008))
                         ltp = round(prem * 20) / 20.0
-                        sim_ov = self.opt_cum_vol.get(key, 0.0) + rnd.uniform(12000, 45000)
-                        self.live_ticks[key] = {"ltp": ltp, "oi": 1000, "vol": sim_ov, "ts": time.time()}
+                        sim_ov = self.opt_cum_vol.get(key, 0.0) + rnd.uniform(8000, 35000)
+                        self.live_ticks[key] = {"ltp": ltp, "oi": 1000, "vol": sim_ov, "bid": round2(ltp - 0.05), "ask": round2(ltp + 0.05), "ts": time.time()}
                         self._update_opt_bar_1m(key, ltp, ts, sim_ov)
         threading.Thread(target=loop, daemon=True).start()
         logger.warning("SIMULATION MODE ON - fake prices, accelerated clock x%s, LIVE orders impossible.", SIM_SPEED)
@@ -3399,9 +3958,23 @@ class MStockMultiIndexEngine:
                                 self.prev_close[ik] = q[t_str]["close"]
                             self.live_ticks[ik] = {"ltp": round2(spot), "oi": 0, "ts": now_ts}
                         self._assign_index_options(ik, spot, settings)
+                wanted_eq = [x.strip().upper().replace(".NS", "") for x in settings["intradayTickers"].split(",") if x.strip()][:15]
+                eq_req = {"NSE": [self.tokens[s]["token"] for s in wanted_eq if s in self.tokens]}
+                eq_q = self._fetch_quotes(tok, eq_req) if eq_req["NSE"] else {}
+                for sym in wanted_eq:
+                    tk = self.tokens.get(sym, {}).get("token", "")
+                    sp_px = eq_q.get(tk, {}).get("ltp", 0.0)
+                    if sp_px <= 0 and self.bars_5m.get(sym):
+                        sp_px = self.bars_5m[sym][-1]["c"]
+                    if sp_px > 0:
+                        with self.lock:
+                            if eq_q.get(tk, {}).get("close", 0) > 0:
+                                self.prev_close[sym] = eq_q[tk]["close"]
+                            self.live_ticks[sym] = {"ltp": round2(sp_px), "oi": 0, "vol": eq_q.get(tk, {}).get("vol", 0), "ts": now_ts}
+                        self._assign_stock_options(sym, sp_px, settings)
                 self.connected = True
                 self.boot_date = now_ist().strftime("%Y-%m-%d")
-                self.mode_label = "mSTOCK LIVE ENGINE v3.5 Pro"
+                self.mode_label = "mSTOCK LIVE ENGINE v3.7 Pro"
                 self._start_poller()
                 return True
             except Exception as e:
@@ -3436,10 +4009,11 @@ class MStockMultiIndexEngine:
                             for k in [kk for kk, vv in self.tokens.items() if str(vv.get("token")) == tk]:
                                 if qv.get("close", 0) > 0:
                                     self.prev_close[k] = qv["close"]
-                                self.live_ticks[k] = {"ltp": qv["ltp"], "oi": qv.get("oi", 0), "vol": qv.get("vol", 0), "ts": now_ts}
-                                if k.startswith(("OI_", "FUT_")):
+                                self.live_ticks[k] = {"ltp": qv["ltp"], "oi": qv.get("oi", 0), "vol": qv.get("vol", 0),
+                                                      "bid": qv.get("bid", 0.0), "ask": qv.get("ask", 0.0), "ts": now_ts}
+                                if k.startswith(("OI_", "FUT_", "STKFUT_")):
                                     pass
-                                elif k.startswith("OPTC_") or "_CE_" in k or "_PE_" in k:
+                                elif k.startswith(("OPTC_", "STKOPT_")) or "_CE_" in k or "_PE_" in k:
                                     self._update_opt_bar_1m(k, qv["ltp"], now_ts, qv.get("vol"), qv.get("open", 0.0))
                                 elif mkt_open:
                                     self._update_live_bar(k, qv["ltp"], now_ts, qv.get("vol"))
@@ -3449,17 +4023,27 @@ class MStockMultiIndexEngine:
                             if self.tokens.get(ik, {}).get("token") not in got_toks:
                                 self._poll_index_history(ik, tok)
 
-                    if time.time() - self.last_missing_idx_try > 30:
+                    if time.time() - self.last_missing_idx_try > 45:
+                        wanted_eq_chk = [x.strip().upper().replace(".NS", "") for x in settings["intradayTickers"].split(",") if x.strip()][:15]
                         with self.lock:
-                            missing_idx = [ik for ik in INDEX_SPECS if len(self.bars_5m.get(ik, [])) < 15]
-                        if missing_idx:
+                            missing_keys = [ik for ik in INDEX_SPECS if len(self.bars_5m.get(ik, [])) < 15]
+                            missing_keys += [s for s in wanted_eq_chk if s in self.tokens and len(self.bars_5m.get(s, [])) < 15]
+                        if missing_keys:
                             self.last_missing_idx_try = time.time()
-                            self._seed_history(tok, only_keys=missing_idx)
+                            self._seed_history(tok, only_keys=missing_keys)
 
                     for ik, sp in INDEX_SPECS.items():
                         spot = self.live_ticks.get(ik, {}).get("ltp", 0.0)
                         if spot > 0 and abs(spot - self.opt_meta.get(ik, {}).get("atm", 0)) > sp["step"] * 0.7:
                             self._assign_index_options(ik, spot, settings)
+
+                    if is_stock_options_enabled(settings):
+                        for sym in [x.strip().upper().replace(".NS", "") for x in settings["intradayTickers"].split(",") if x.strip()][:15]:
+                            s_ltp = self.live_ticks.get(sym, {}).get("ltp", 0.0)
+                            sm = self.stk_opt_meta.get(sym, {})
+                            step_v = float(sm.get("step", 0.0) or 0.0)
+                            if s_ltp > 0 and (not sm or (step_v > 0 and abs(s_ltp - float(sm.get("atm", 0.0))) > step_v * 0.7)):
+                                self._assign_stock_options(sym, s_ltp, settings)
 
                     if mkt_open and time.time() - self.last_seed > 150:
                         self._reseed_async(tok)
@@ -3472,7 +4056,7 @@ class MStockMultiIndexEngine:
     def _sync_open_option_tokens(self, live_prices: Dict[str, float]):
         """Keep open option contracts subscribed + priced even after the ITM strike moves on."""
         with self.trade_engine.lock:
-            open_opt = [dict(t) for t in self.trade_engine.trades if t["status"] == "OPEN" and t["segment"] == "OPTION"]
+            open_opt = [dict(t) for t in self.trade_engine.trades if t["status"] == "OPEN" and t["segment"] in ("OPTION", "STOCK_OPTION")]
         keep = set()
         with self.lock:
             for t in open_opt:
@@ -3608,6 +4192,221 @@ class MStockMultiIndexEngine:
             "futState": fut_state, "futPricePct": fut_p_pct, "futOiPct": fut_oi_pct
         }
 
+    def calc_stock_fut_state(self, sym: str, ticks_copy: Dict[str, Any], today_str: str) -> Dict[str, Any]:
+        """Computes near-month Stock Futures (FUTSTK) OI buildup state for one F&O stock."""
+        ft = ticks_copy.get(f"STKFUT_{sym}", {})
+        fp, foi = float(ft.get("ltp", 0) or 0), float(ft.get("oi", 0) or 0)
+        base_k = f"{today_str}_STKFUT_{sym}"
+        fut_state, fut_p_pct, fut_oi_pct = "NO_DATA", 0.0, 0.0
+        if fp > 0 and foi > 0:
+            if base_k not in self.fut_base:
+                _pcl = float(self.prev_close.get(f"STKFUT_{sym}", 0.0) or 0.0)
+                self.fut_base[base_k] = {"p": _pcl if _pcl > 0 else fp, "oi": foi}
+                self._persist_oi_base()
+            fb = self.fut_base[base_k]
+            fut_p_pct = round2((fp - fb["p"]) / max(1.0, fb["p"]) * 100.0)
+            fut_oi_pct = round2((foi - fb["oi"]) / max(1.0, fb["oi"]) * 100.0)
+            if abs(fut_p_pct) < 0.12 or abs(fut_oi_pct) < 0.30:
+                fut_state = "FLAT"
+            elif fut_p_pct > 0 and fut_oi_pct > 0:
+                fut_state = "LONG_BUILDUP"
+            elif fut_p_pct < 0 and fut_oi_pct > 0:
+                fut_state = "SHORT_BUILDUP"
+            elif fut_p_pct > 0 and fut_oi_pct < 0:
+                fut_state = "SHORT_COVERING"
+            else:
+                fut_state = "LONG_UNWINDING"
+        return {
+            "futLtp": round2(fp), "futOi": round2(foi),
+            "futState": fut_state, "futPricePct": fut_p_pct, "futOiPct": fut_oi_pct
+        }
+
+    def _eval_stock_options(self, stocks_out: List[Dict[str, Any]], ticks_copy: Dict[str, Any],
+                            pc_copy: Dict[str, float], opt_bars_copy: Dict[str, List[Dict[str, Any]]],
+                            opt_open_copy: Dict[str, float], nifty_sig: Dict[str, Any],
+                            part_oi: Dict[str, Any], settings: Dict[str, Any],
+                            today_str: str, locked: bool, lock_msg: str, vix: float,
+                            banned_set: set) -> List[Dict[str, Any]]:
+        """v3.6 Dynamic Stock ATM Option Engine (Read-Only on score_equity() outputs)."""
+        if not is_stock_options_enabled(settings):
+            return []
+        opt_wait_min = get_option_open_wait_min(settings)
+        prime_ok, prime_msg = is_option_prime_window(open_wait_min=opt_wait_min)
+        if not settings.get("primeTimeOnly", True) or ALLOW_CLOSED_SIGNALS:
+            prime_ok = True
+        max_spread = float(settings.get("stockOptMaxSpreadPct", 1.5))
+        vix_block = vix > 0 and vix > float(settings.get("vixMax", 22))
+        n_cp = int(nifty_sig.get("callProb", 50) or 50)
+        n_pp = int(nifty_sig.get("putProb", 50) or 50)
+        nifty_strong_bull = (n_cp >= 70 and (n_cp - n_pp) >= 14)
+        nifty_strong_bear = (n_pp >= 70 and (n_pp - n_cp) >= 14)
+
+        out: List[Dict[str, Any]] = []
+        for s in stocks_out:
+            sym = s["sym"]
+            spot = float(s["price"])
+            spot_pct = float(s["pct"])
+            cp, pp = int(s["callProb"]), int(s["putProb"])
+            is_call = cp >= pp
+            prob = int(s["prob"])
+            meta = self.stk_opt_meta.get(sym) or {}
+            ce_k, pe_k = f"STKOPT_{sym}_CE_ATM", f"STKOPT_{sym}_PE_ATM"
+            opt_key = ce_k if is_call else pe_k
+            opp_key = pe_k if is_call else ce_k
+            tok_info = self.tokens.get(opt_key) or {}
+            lot_sz = int(tok_info.get("lotSize") or meta.get("lotSize") or 0)
+            fut_ctx = self.calc_stock_fut_state(sym, ticks_copy, today_str)
+            fs = fut_ctx["futState"]
+            fut_aligned = (is_call and fs == "LONG_BUILDUP") or ((not is_call) and fs == "SHORT_BUILDUP")
+
+            if sym in banned_set:
+                out.append({
+                    "sym": sym, "name": s["name"], "sector": SECTOR_MAP.get(sym, sym), "spot": spot, "spotPct": spot_pct,
+                    "side": "WAIT", "action": "STKOPT VETO: NSE F&O BAN", "locked": True, "isFno": True, "banned": True,
+                    "activeProb": prob, "callProb": cp, "putProb": pp, "optExch": "NFO", "optKey": opt_key,
+                    "strikeName": f"{sym} F&O BAN", "tradingsymbol": "", "symboltoken": "", "strike": 0,
+                    "expiryLabel": meta.get("expiryLabel", "--"), "optLtp": 0.0, "optSl": 0.0, "optT1": 0.0, "optT2": 0.0,
+                    "lotSize": lot_sz, "lots": 1, "estCost": 0.0, "estRiskRs": 0.0, "premiumOk": False,
+                    "futCtx": fut_ctx, "futAligned": False, "optMtf": {"mtfTag": "F&O BAN"}, "paTag": s.get("paTag", ""),
+                    "trendDots": s.get("trendDots", []), "rank": 0
+                })
+                continue
+
+            if not tok_info.get("token") or lot_sz <= 0:
+                out.append({
+                    "sym": sym, "name": s["name"], "sector": SECTOR_MAP.get(sym, sym), "spot": spot, "spotPct": spot_pct,
+                    "side": "WAIT", "action": "NON-F&O / LOADING OPT", "locked": True, "isFno": False, "banned": False,
+                    "activeProb": prob, "callProb": cp, "putProb": pp, "optExch": "NFO", "optKey": opt_key,
+                    "strikeName": f"{sym} (NON-F&O)", "tradingsymbol": "", "symboltoken": "", "strike": 0,
+                    "expiryLabel": "--", "optLtp": 0.0, "optSl": 0.0, "optT1": 0.0, "optT2": 0.0,
+                    "lotSize": 0, "lots": 0, "estCost": 0.0, "estRiskRs": 0.0, "premiumOk": False,
+                    "futCtx": fut_ctx, "futAligned": False, "optMtf": {"mtfTag": "NON-F&O"}, "paTag": s.get("paTag", ""),
+                    "trendDots": s.get("trendDots", []), "rank": 0
+                })
+                continue
+
+            t_tick = ticks_copy.get(opt_key, {})
+            o_tick = ticks_copy.get(opp_key, {})
+            opt_ltp = float(t_tick.get("ltp", 0.0) or 0.0)
+            opp_ltp = float(o_tick.get("ltp", 0.0) or 0.0)
+            bid_p, ask_p = float(t_tick.get("bid", 0.0) or 0.0), float(t_tick.get("ask", 0.0) or 0.0)
+
+            ob1m = opt_bars_copy.get(opt_key) or []
+            opp1m = opt_bars_copy.get(opp_key) or []
+            opt_closes = [x["c"] for x in ob1m]
+            opt_ema9 = ema_series(opt_closes, 9)[-1] if len(opt_closes) >= 5 else opt_ltp
+            if opt_ltp > 0:
+                premium_ok = (opt_ltp >= opt_ema9 * 0.995) if len(opt_closes) >= 5 else ((len(opt_closes) >= 2) or (_CLOCK[0] is not None))
+            else:
+                premium_ok = False
+
+            t_open = float(opt_open_copy.get(f"{today_str}_{opt_key}", 0.0) or pc_copy.get(opt_key, 0.0))
+            o_open = float(opt_open_copy.get(f"{today_str}_{opp_key}", 0.0) or pc_copy.get(opp_key, 0.0))
+            mtf = eval_stock_option_mtf(ob1m, opp1m, t_open, o_open, is_call, spot_pct, opt_ltp, bid_p, ask_p, max_spread)
+
+            eff_cp, eff_pp, eff_prob = cp, pp, prob
+            if mtf["ready"] and mtf["lowVolPullback"] and fut_aligned and mtf["deltaSyncOk"] and mtf["oppBreakdown"]:
+                if is_call:
+                    eff_cp = int(clamp(eff_cp + 6, 0, 100))
+                else:
+                    eff_pp = int(clamp(eff_pp + 6, 0, 100))
+                eff_prob = eff_cp if is_call else eff_pp
+                mtf["boostApplied"] = 6
+                mtf["mtfTag"] = (mtf["mtfTag"] + " · +6 FUT-PB").strip(" ·")
+
+            nifty_contra = (is_call and nifty_strong_bear and eff_prob < 78) or ((not is_call) and nifty_strong_bull and eff_prob < 78)
+            fii_contra = (
+                (fs != "NO_DATA" and part_oi.get("bias") == "BEAR_LEAN" and is_call and fs not in ("LONG_BUILDUP", "SHORT_COVERING"))
+                or (fs != "NO_DATA" and part_oi.get("bias") == "BULL_LEAN" and (not is_call) and fs not in ("SHORT_BUILDUP", "LONG_UNWINDING"))
+            )
+            fut_contra = (is_call and fs == "SHORT_BUILDUP") or ((not is_call) and fs == "LONG_BUILDUP")
+            low_vix_fut_block = bool(settings.get("lowVixNeedsFut", True)) and fs != "NO_DATA" and (0 < vix < 14.0) and (not fut_aligned)
+
+            so_locked = locked or (not prime_ok)
+            side, act = "WAIT", f"WAIT ({eff_prob}%)"
+            if locked:
+                act = lock_msg
+            elif not prime_ok:
+                act = prime_msg
+            elif opt_ltp <= 1.0:
+                act = "WAIT — OPTION LTP LOADING"
+            elif s["side"] not in ("BUY", "SELL"):
+                act = f"CASH {s['action']}"
+            elif vix_block:
+                act = f"WAIT — VIX {vix} > {settings.get('vixMax', 22)}"
+            elif mtf["spreadVeto"]:
+                act = f"STKOPT VETO: WIDE SPREAD ({mtf['spreadPct']}%)"
+            elif mtf["freakWick"]:
+                act = "STKOPT VETO: FREAK SPIKE WICK"
+            elif not mtf["deltaSyncOk"]:
+                act = "STKOPT VETO: OPT LAG / IV CRUSH"
+            elif not premium_ok:
+                act = "STKOPT VETO: THETA (< 1m EMA9)"
+            elif mtf["ready"] and not mtf["targetStrong"]:
+                act = "STKOPT VETO: OPT < 1m VWAP"
+            elif mtf["ready"] and opp_ltp > 0 and not mtf["oppBreakdown"]:
+                act = "STKOPT VETO: OPP ATM NOT BREAKING"
+            elif mtf["ready"] and (not mtf["mtf5mOk"] or not mtf["mtf10mOk"]):
+                act = "STKOPT VETO: 5m/10m OPT WEAK"
+            elif fut_contra:
+                act = f"STKOPT VETO: STKFUT {fs}"
+            elif fii_contra:
+                act = "STKOPT VETO: FII BIAS CONFLICT"
+            elif low_vix_fut_block:
+                act = "STKOPT VETO: LOW-VIX NEEDS FUT"
+            elif nifty_contra:
+                act = "STKOPT VETO: NIFTY OPPOSITE TREND"
+            elif eff_prob >= int(settings.get("stockOptMinPct", 65)) and abs(eff_cp - eff_pp) >= 14:
+                side = "CALL" if is_call else "PUT"
+                act = ("STRONG " if eff_prob >= int(settings.get("stockOptAutoMinPct", 72)) else "BUY ") + side
+
+            strike_val = tok_info.get("strike", meta.get("atm", 0))
+            st_lbl = int(strike_val) if float(strike_val).is_integer() else strike_val
+            strike_name = f"{sym} {st_lbl} {'CE' if is_call else 'PE'}"
+            spot_sl_d = float(s.get("riskPerShare", max(1.0, spot * 0.005)))
+            sl_pts = round2(clamp(spot_sl_d * 0.52, max(1.5, opt_ltp * 0.06), max(3.0, opt_ltp * 0.16))) if opt_ltp > 0 else 0.0
+            opt_sl = tick_round(max(0.5, opt_ltp - sl_pts)) if opt_ltp > 0 else 0.0
+            opt_t1 = tick_round(opt_ltp + max(2.0, sl_pts * float(settings.get("optFastT1Mult", 1.25)))) if opt_ltp > 0 else 0.0
+            opt_t2 = tick_round(opt_ltp + sl_pts * float(settings.get("rrTarget2", 2.5))) if opt_ltp > 0 else 0.0
+
+            checks = [
+                [f"Score {int(settings.get('stockOptMinPct', 65))}%+", eff_prob >= int(settings.get("stockOptMinPct", 65))],
+                ["CALL-PUT gap 14+", abs(eff_cp - eff_pp) >= 14],
+                ["Stock chart signal", s["side"] in ("BUY", "SELL")],
+                ["Premium > EMA9", bool(premium_ok)],
+                ["Spot-Option sync", bool(mtf["deltaSyncOk"])],
+                ["Spread OK", not mtf["spreadVeto"] and not mtf["freakWick"]],
+                ["Option MTF", bool(mtf["ready"] and mtf["targetStrong"] and mtf["mtf5mOk"] and mtf["mtf10mOk"] and (mtf["oppBreakdown"] or opp_ltp <= 0))],
+                ["FUT OI support", not (fut_contra or fii_contra or low_vix_fut_block)],
+                ["NIFTY support", not nifty_contra],
+                ["VIX OK", not vix_block],
+            ]
+            out.append({
+                "checks": checks,
+                "sym": sym, "name": s["name"], "sector": SECTOR_MAP.get(sym, sym),
+                "spot": spot, "spotPct": spot_pct, "side": side, "action": act,
+                "locked": so_locked, "isFno": True, "banned": False,
+                "activeProb": eff_prob, "callProb": eff_cp, "putProb": eff_pp,
+                "optExch": "NFO", "optKey": opt_key, "strike": strike_val,
+                "strikeName": strike_name, "tradingsymbol": tok_info.get("symbol", strike_name),
+                "symboltoken": tok_info.get("token", ""), "expiryLabel": meta.get("expiryLabel", "--"),
+                "optLtp": round2(opt_ltp), "optSl": opt_sl, "optT1": opt_t1, "optT2": opt_t2,
+                "lotSize": lot_sz, "lots": 1, "qty": lot_sz,
+                "estCost": round2(opt_ltp * lot_sz), "estRiskRs": round2(sl_pts * lot_sz),
+                "premiumOk": premium_ok, "futCtx": fut_ctx, "futAligned": fut_aligned,
+                "optMtf": mtf, "paTag": s.get("paTag", ""), "trendDots": s.get("trendDots", []), "rank": 0
+            })
+
+        out.sort(key=lambda x: (
+            1 if (x["side"] in ("CALL", "PUT") and x["premiumOk"] and not x["locked"]) else 0,
+            1 if x["isFno"] and not x["banned"] else 0,
+            x["activeProb"],
+            1 if x["futAligned"] else 0
+        ), reverse=True)
+        for idx_i, row in enumerate(out, 1):
+            row["rank"] = idx_i
+        return out
+
     def get_diag(self) -> Dict[str, Any]:
         s = load_settings()
         cap = float(s.get("tradeCapital", 25000.0))
@@ -3620,8 +4419,9 @@ class MStockMultiIndexEngine:
             eq_loaded = sorted([
                 k for k, v in self.tokens.items()
                 if v.get("exch") == "NSE" and k not in INDEX_SPECS
-                and "_CE_" not in k and "_PE_" not in k and not k.startswith(("OPTC_", "OI_", "FUT_"))
+                and "_CE_" not in k and "_PE_" not in k and not k.startswith(("OPTC_", "OI_", "FUT_", "STKOPT_", "STKFUT_"))
             ])
+            stkopt_loaded = sorted(self.stk_opt_meta.keys())
         return {
             "indexBars5m": idx_bars, "indexLtp": idx_ltp, "optPools": opt_pools,
             "restOk": self.stats["restOk"], "restFail": self.stats["restFail"],
@@ -3654,13 +4454,20 @@ class MStockMultiIndexEngine:
             "optionMtfEffective": is_option_mtf_enabled(s),
             "optionMtfPullbackBoost": int(s.get("optionMtfPullbackBoost", 8)),
             "optionOpenWaitMin": get_option_open_wait_min(s),
+            "enableStockOptions": is_stock_options_enabled(s),
+            "stockOptFixedLots": 1,
+            "maxOpenStockOption": int(s.get("maxOpenStockOption", 2)),
+            "maxStockOptionTradesPerDay": int(s.get("maxStockOptionTradesPerDay", 5)),
+            "stockOptDailyMaxLossRs": float(s.get("stockOptDailyMaxLossRs", 3500.0)),
+            "loadedStockOptCount": len(stkopt_loaded), "loadedStockOptTickers": stkopt_loaded,
+            "fnoBanOk": fno_ban_cache.ok, "fnoBanCount": len(fno_ban_cache.banned), "fnoBanList": sorted(fno_ban_cache.banned),
             "loadedEquityCount": len(eq_loaded), "loadedEquityTickers": eq_loaded
         }
 
     def selfcheck(self) -> Dict[str, Any]:
         ok, tok = self.has_token()
         st = load_settings()
-        res: Dict[str, Any] = {"time": ist_str(), "version": "3.5"}
+        res: Dict[str, Any] = {"time": ist_str(), "version": "3.7"}
         res["env"] = {
             "apiKey": bool(get_api_key()), "adminPin": len(st["adminPin"]) >= 6,
             "tradePin": len(st["tradePin"]) >= 6, "activationCodes": bool(st["activationCodes"]),
@@ -3835,6 +4642,60 @@ class MStockMultiIndexEngine:
             "lotSize": lot_sz, "lots": sz["lots"], "qty": sz["qty"], "estRiskRs": sz["estRiskRs"],
             "optMtf": mtf
         }
+
+    def build_watchlist(self, stocks_out: List[Dict[str, Any]], so_out: List[Dict[str, Any]],
+                        nifty_pct: float, settings: Dict[str, Any]) -> Dict[str, Any]:
+        """v3.7 DISPLAY ONLY: Top-2 slots + Next-N preparation list. Never changes scores or entries."""
+        n_next = int(settings.get("watchlistSize", 4))
+        with self.trade_engine.lock:
+            opened = [t for t in self.trade_engine.trades if t["status"] == "OPEN" and t["mode"] == "DEMO"]
+        open_eq = {t["sym"] for t in opened if t["segment"] == "EQUITY"}
+        open_so = {str(t.get("underSym", "")).upper() for t in opened if t["segment"] == "STOCK_OPTION"}
+        stk = {s["sym"]: s for s in stocks_out}
+
+        def row(sym, is_up, up_pct, down_pct, checks, ready_now, is_open, note):
+            s = stk[sym]
+            done = sum(1 for _, ok in checks if ok)
+            rs = round2(float(s["pct"]) - nifty_pct)
+            return {
+                "sym": sym, "up": is_up, "upPct": up_pct, "downPct": down_pct,
+                "ready": int(round(100.0 * done / max(1, len(checks)))),
+                "pending": [lbl for lbl, ok in checks if not ok][:3],
+                "signal": bool(ready_now), "open": bool(is_open), "rs": rs,
+                "trigger": s["trigHi"] if is_up else s["trigLo"], "price": s["price"], "note": note,
+            }
+
+        def split(rows):
+            rows.sort(key=lambda r: (r["open"], r["signal"], r["ready"], max(r["upPct"], r["downPct"]),
+                                     r["rs"] if r["up"] else -r["rs"]), reverse=True)
+            top = [r for r in rows if r["open"] or r["signal"]][:2]
+            used = {r["sym"] for r in top}
+            return {"top": top, "next": [r for r in rows if r["sym"] not in used][:n_next]}
+
+        eq_rows = []
+        for s in stocks_out:
+            cp, pp = s["callProb"], s["putProb"]
+            up = cp >= pp
+            checks = [
+                [f"Score {int(settings.get('stockMinPct', 62))}%+", s["prob"] >= int(settings.get("stockMinPct", 62))],
+                ["BUY-SELL gap 14+", abs(cp - pp) >= 14],
+                ["Breakout clean", s["boxState"] not in ("FAKE", "CHOP") and not str(s["boxState"]).startswith("LATE_")],
+                ["Price action OK", not s["paVeto"]],
+                ["VWAP side", (s["price"] > s["vwap"]) if up else (s["price"] < s["vwap"])],
+                ["EMA9 side", (s["price"] > s["ema9"]) if up else (s["price"] < s["ema9"])],
+            ]
+            eq_rows.append(row(s["sym"], up, cp, pp, checks, s["side"] in ("BUY", "SELL"), s["sym"] in open_eq, s["action"]))
+
+        so_rows = []
+        for so in so_out:
+            if so["sym"] not in stk or not so.get("isFno") or so.get("banned") or not so.get("checks"):
+                continue
+            r = row(so["sym"], so["callProb"] >= so["putProb"], so["callProb"], so["putProb"], so["checks"],
+                    so["side"] in ("CALL", "PUT") and so["premiumOk"] and not so["locked"], so["sym"] in open_so, so["action"])
+            r.update({"contract": so["strikeName"], "optLtp": so["optLtp"], "cost": so["estCost"]})
+            so_rows.append(r)
+
+        return {"equity": split(eq_rows), "stockOpt": split(so_rows)}
 
     def build_snapshot(self) -> Dict[str, Any]:
         settings = load_settings()
@@ -4026,15 +4887,30 @@ class MStockMultiIndexEngine:
                 "paVeto": bool(sc["paVeto"]), "paVetoMsg": sc.get("paVetoMsg", ""),
                 "struct": pa.get("struct", "NEUTRAL"), "bos": pa.get("bos", ""), "choch": pa.get("choch", ""),
                 "refClose": round2(ref_bar["c"]), "calcQty": sz["qty"], "buyingPower": sz["buyingPower"],
-                "trendDots": calc_trend_dots(sb, 6), "spark": spark
+                "trendDots": calc_trend_dots(sb, 6), "spark": spark,
+                "trigHi": round2(max(b["h"] for b in sb[-7:-1])), "trigLo": round2(min(b["l"] for b in sb[-7:-1]))
             })
             live_prices[sym] = lp
             ema9_map[sym] = round2(e9)
 
         stocks_out.sort(key=lambda x: (1 if x["side"] in ("BUY", "SELL") else 0, x["prob"]), reverse=True)
+
+        # v3.6 Dynamic Stock ATM Option Evaluation (Read-Only on stocks_out; score_equity untouched!)
+        banned_set = fno_ban_cache.get()
+        stock_options_out = self._eval_stock_options(
+            stocks_out, ticks_copy, pc_copy, opt_bars_copy, opt_open_copy,
+            nifty_sig, part_oi, settings, today_str, opt_locked, opt_lock_msg, vix, banned_set
+        )
+        for so in stock_options_out:
+            if so.get("optLtp", 0) > 0 and so.get("optKey"):
+                live_prices[so["optKey"]] = so["optLtp"]
+            _sa = str(so.get("action", ""))
+            if _sa.startswith("STKOPT VETO"):
+                self._record_veto("SO_" + so["sym"], _sa, today_str)
+
         self._sync_open_option_tokens(live_prices)
         self.trade_engine.manage_open(live_prices, ema9_map, settings, mkt_open)
-        self.trade_engine.auto_run(stocks_out, best_opt, settings, mkt_open)
+        self.trade_engine.auto_run(stocks_out, best_opt, settings, mkt_open, stock_opts=stock_options_out)
 
         # Operator Shakeout Guard for OPEN positions (HOLD vs SHAKEOUT_HOLD vs REAL_REVERSAL_EXIT)
         stk_map = {s["sym"]: s for s in stocks_out}
@@ -4074,6 +4950,18 @@ class MStockMultiIndexEngine:
                     elif live_prices.get(t["priceKey"], t["entryPrice"]) < t["entryPrice"]:
                         g = {"state": "SHAKEOUT_HOLD", "label": "PULLBACK — HOLD SL",
                              "reason": f"Index structure intact (SL Rs {t['currSl']})"}
+            elif t["segment"] == "STOCK_OPTION":
+                us = str(t.get("underSym") or "").upper()
+                sm = stk_map.get(us)
+                so_row = next((x for x in stock_options_out if x["sym"] == us), None)
+                is_call = t.get("optType") == "CALL"
+                opp_eq = "SELL" if is_call else "BUY"
+                if (sm and sm["side"] == opp_eq and sm["prob"] >= 65) or (so_row and not so_row.get("premiumOk", True) and not t.get("beMoved")):
+                    g = {"state": "REAL_REVERSAL_EXIT", "label": "STKOPT REVERSAL / THETA — EXIT",
+                         "reason": "Underlying stock flip or ATM Opt < 1m EMA9"}
+                elif live_prices.get(t["priceKey"], t["entryPrice"]) < t["entryPrice"]:
+                    g = {"state": "SHAKEOUT_HOLD", "label": "PULLBACK — HOLD SL",
+                         "reason": f"Stock structure intact (SL Rs {t['currSl']})"}
             guard_map[t["id"]] = g
 
         prime_ok, prime_lbl = is_option_prime_window(cur_dt, open_wait_min=opt_wait_min)
@@ -4111,8 +4999,11 @@ class MStockMultiIndexEngine:
         _got = {x["sym"] for x in stocks_out}
         stocks_pending = [x for x in wanted if x not in _got]      # admin stocks whose token/data is not ready yet
 
+        watch = self.build_watchlist(stocks_out, stock_options_out, float(nifty_sig.get("pct", 0.0) or 0.0), settings)
+
         return {
-            "ok": True, "version": "3.5", "plannerViewOnly": PLANNER_VIEW_ONLY,
+            "watch": watch,
+            "ok": True, "version": "3.7", "plannerViewOnly": PLANNER_VIEW_ONLY,
             "demoPortfolio": demo_pf, "stocksPending": stocks_pending, "tickers": wanted,
             "vetoStats": dict(sorted(self.veto_counts.get(today_str, {}).items(), key=lambda kv: -kv[1])[:12]),
             "plannerFeed": planner_feed,
@@ -4122,12 +5013,13 @@ class MStockMultiIndexEngine:
             "autoState": {
                 "demoAutoEquity": bool(settings.get("demoAutoEquity", True)),
                 "demoAutoOption": bool(settings.get("demoAutoOption", True)),
+                "demoAutoStockOption": bool(settings.get("demoAutoStockOption", True)),
                 "liveAutoEquity": self.trade_engine.live_auto_equity,
                 "liveAutoOption": self.trade_engine.live_auto_option,
                 "killSwitched": self.trade_engine.kill_switched
             },
             "simulation": SIM_FEED, "liveProof": self.trade_engine.demo_proof(settings),
-            "optionSignal": best_opt, "allIndices": index_signals, "stocks": stocks_out,
+            "optionSignal": best_opt, "allIndices": index_signals, "stocks": stocks_out, "stockOptions": stock_options_out,
             "fiiDii": fii_data, "preMarketBias": part_oi, "macroAnalysis": macro_an, "vix": vix, "alerts": list(self.trade_engine.alerts),
             "feedAgeSec": round(time.time() - freshest_ts, 1) if freshest_ts > 0 else None,
             "demoEod": demo_today,
@@ -4138,10 +5030,10 @@ class MStockMultiIndexEngine:
 
 
 engine = MStockMultiIndexEngine()
-app = FastAPI(title="NiftyPulse Planner Pro v3.2 — View-Only Signal & Exit Planner")
+app = FastAPI(title="NiftyPulse Planner Pro v3.7 — NIFTY + 15 Stocks + Dynamic Stock ATM Options")
 app.add_middleware(
     CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
-    allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-App-Code", "X-Admin-Pin"]
+    allow_methods=["GET", "POST", "OPTIONS", "HEAD"], allow_headers=["Content-Type", "X-App-Code", "X-Admin-Pin"]
 )
 
 
@@ -4149,6 +5041,7 @@ app.add_middleware(
 async def on_startup():
     macro_cache.get()
     participant_cache.get(load_settings())
+    fno_ban_cache.get()
     if not (len(os.getenv("ADMIN_PIN", "")) >= 6 and os.getenv("ACTIVATION_CODES", "").strip()):
         logger.error("SECURITY: Set ADMIN_PIN (>=6) and ACTIVATION_CODES (>=8) in Render Environment!")
     if PLANNER_VIEW_ONLY:
@@ -4236,16 +5129,16 @@ def _admin_pin(request: Request, pin: str = "") -> str:
     return request.headers.get("X-Admin-Pin", "") or pin
 
 
-@app.get("/")
-@app.get("/health")
+@app.api_route("/", methods=["GET", "HEAD"])
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
-    return {"ok": True, "version": "3.5", "status": "UP"}
+    return {"ok": True, "version": "3.7", "status": "UP"}
 
 
 @app.get("/api/verify_code")
 def verify_code(request: Request, code: str = ""):
     ok = _code_ok(request.headers.get("X-App-Code", "") or code, request)
-    return {"ok": ok, "message": "NiftyPulse Planner Pro v3.2 Activated!" if ok else "Invalid Activation Code (Check Render ENV)"}
+    return {"ok": ok, "message": "NiftyPulse Planner Pro v3.7 Activated!" if ok else "Invalid Activation Code (Check Render ENV)"}
 
 
 @app.get("/api/demo_portfolio")
@@ -4284,7 +5177,7 @@ async def api_trade_config(request: Request):
         "tradeCapital", "leverage", "marginBufferPct", "optionCapital", "optionMaxLots",
         "demoAutoEquity", "demoAutoOption", "dailyMaxLossRs", "primeTimeOnly", "skipZeroDte",
         "enableSensex", "usePriceActionMath", "enablePartialT1", "brokeragePerOrder",
-        "useOiOverlay", "enableEquityProfitLock", "onePerSector", "optionDailyMaxLossRs", "optSlCooldownMin", "enableOptionMtfTrigger", "optionMtfPullbackBoost", "optionOpenWaitMin"
+        "useOiOverlay", "enableEquityProfitLock", "onePerSector", "optionDailyMaxLossRs", "optSlCooldownMin", "enableOptionMtfTrigger", "optionMtfPullbackBoost", "optionOpenWaitMin", "enableStockOptions", "demoAutoStockOption", "maxOpenStockOption", "maxStockOptionTradesPerDay", "stockOptDailyMaxLossRs"
     )
     upd = {k: b[k] for k in allowed if k in b}
     if upd:
@@ -4384,7 +5277,7 @@ def api_eod_csv(request: Request, mode: str = "DEMO", scope: str = "TODAY", code
                     t["grossPnl"], t["charges"], t["netPnl"]])
     sc_lbl = "ALL" if all_d else "TODAY"
     return PlainTextResponse(buf.getvalue(), media_type="text/csv",
-                             headers={"Content-Disposition": f"attachment; filename=NiftyPulse_Planner_v32_{mode}_{sc_lbl}.csv"})
+                             headers={"Content-Disposition": f"attachment; filename=NiftyPulse_Planner_v37_{mode}_{sc_lbl}.csv"})
 
 
 @app.get("/api/admin_get")
@@ -4395,7 +5288,7 @@ def admin_get(request: Request, pin: str = ""):
     tok_ok, tok = engine.has_token()
     hide = {"mstockAccessToken", "adminPin", "tradePin", "activationCodes"}
     return {
-        "ok": True, "version": "3.5", "serverTime": ist_str(), "brokerConnected": bool(engine.connected and tok_ok),
+        "ok": True, "version": "3.7", "serverTime": ist_str(), "brokerConnected": bool(engine.connected and tok_ok),
         "tokenActive": tok_ok, "maskedToken": (tok[:6] + "...") if len(tok) > 10 else ("set" if tok else ""),
         "tokenDate": s.get("mstockTokenDate", ""), "dbBackend": engine.trade_engine.store.backend,
         "dbError": engine.trade_engine.store.db_error, "lastError": engine.last_error,
@@ -4430,7 +5323,7 @@ async def admin_save(request: Request):
     if new_t != old_t:
         threading.Thread(target=engine.sync_tickers, daemon=True).start()
         synced_msg = " + 15-Stock Live Sync Started!"
-    return {"ok": True, "message": f"v3.2 Pro Settings Saved{synced_msg} (PIN/Codes sudhu Render Environment theke change hoy)"}
+    return {"ok": True, "message": f"v3.7 Settings Saved{synced_msg} (PIN/Codes sudhu Render Environment theke change hoy)"}
 
 
 @app.post("/api/admin_mstock_login")

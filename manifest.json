@@ -1,0 +1,16 @@
+{
+  "name": "NiftyPulse Planner v3.7",
+  "short_name": "NiftyPulse",
+  "description": "NIFTY 50 Option + 15 Intraday Stocks + Dynamic Stock ATM Options (View-Only Demo Planner v3.7)",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#070b18",
+  "theme_color": "#070b18",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
